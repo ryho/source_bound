@@ -179,7 +179,8 @@ func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	var checkoutPrice, checkoutNotice string
-	if jobs.checkout != nil && job.status == "ready" {
+	if jobs.checkout != nil && job.status == "ready" &&
+		(jobs.checkout.lulu == nil || jobs.checkout.lulu.snapshot == job.id) {
 		checkoutPrice = jobs.checkout.displayPrice()
 		switch r.URL.Query().Get("checkout") {
 		case "returned":

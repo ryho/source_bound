@@ -184,7 +184,7 @@ uses the same rules as SB2. The calibration page contains the header
 `SB3 CALIBRATION` and the printable ASCII character reference at y=96.
 Each SHA-256 in the contents covers one complete original file.
 
-### Printed-book checkout preview
+### Test checkout and Lulu sandbox
 
 Run the server with these environment variables to show test checkout on ready
 repository pages:
@@ -211,5 +211,108 @@ stripe listen \
 
 Checkout collects a US shipping address. Confirmed test payments are recorded
 in SQLite's `print_orders` table with the subtotal, tax, and total in cents.
-Live payments, Lulu quotes, print-ready covers,
-and fulfillment are pending.
+With the Lulu settings below, checkout is available for one ready snapshot.
+A signed, paid Stripe test event claims its order in SQLite, then submits one
+copy to Lulu sandbox. Lulu receives the SourceBound order ID as its external
+ID. A replay for the same order cannot claim it again, even from another
+server process using the same SQLite database. Without the Lulu settings,
+Stripe checkout still records test payments.
+
+#### Verify a sandbox order locally
+
+1. Build and start the app with the SQLite file you'll use throughout the
+   trial. Create a snapshot of a small public repository at
+   [the local app](http://127.0.0.1:8080/), wait for it to be ready, and copy
+   the ID from its `/repositories/<id>` permalink.
+
+   ```sh
+   go build -o sourcebound .
+   export SOURCEBOUND_DB="$PWD/sourcebound-sandbox.db"
+   ./sourcebound serve
+   ```
+
+2. Download the PDF from that snapshot. Host the exact file and a separate
+   Lulu cover PDF at direct HTTPS URLs that Lulu can fetch without cookies or
+   interactive login. Keep the URLs valid until Lulu finishes processing the
+   files. Choose a Lulu POD package that supports the snapshot's US Letter
+   (8.5 × 11 in) dimensions and page count. Use that package and page count
+   to make a full-wrap cover from Lulu's template. The handoff sends Lulu the
+   checksum of the saved snapshot PDF to verify the downloaded interior.
+   [Lulu Print API documentation](https://api.lulu.com/docs/)
+
+3. Run the Stripe CLI listener shown above in a separate terminal using the
+   same Stripe sandbox as your API key. Stop the app and set the following in
+   the app terminal. These prompts read the keys without echoing them in Bash.
+
+   ```bash
+   read -rsp 'Stripe test secret key: ' STRIPE_SECRET_KEY; echo
+   read -rsp 'Stripe listener signing secret: ' STRIPE_WEBHOOK_SECRET; echo
+   read -rsp 'Lulu sandbox client key: ' LULU_CLIENT_KEY; echo
+   read -rsp 'Lulu sandbox client secret: ' LULU_CLIENT_SECRET; echo
+   export STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET LULU_CLIENT_KEY LULU_CLIENT_SECRET
+   export SOURCEBOUND_PUBLIC_URL=http://127.0.0.1:8080
+   export SOURCEBOUND_PRINT_PRICE_CENTS=2450
+   export SOURCEBOUND_LULU_SNAPSHOT_ID='<snapshot ID>'
+   export SOURCEBOUND_LULU_INTERIOR_URL='https://<host>/<snapshot>.pdf'
+   export SOURCEBOUND_LULU_COVER_URL='https://<host>/<cover>.pdf'
+   export SOURCEBOUND_LULU_POD_PACKAGE_ID='<matching Lulu package ID>'
+   ./sourcebound serve
+   ```
+
+4. Open the saved snapshot, choose **Test print checkout**, and pay with
+   Stripe's `4242 4242 4242 4242` test card, a future expiration date, and any
+   three-digit CVC. Supply test US shipping, email, and phone details. Copy the
+   paid Checkout event ID (`evt_…`) from the listener. In another terminal,
+   query the same SQLite file (requires the `sqlite3` CLI).
+
+   ```sh
+   sqlite3 -header -column sourcebound-sandbox.db '
+     SELECT id, repository_id, stripe_session_id, paid_at, lulu_status, lulu_job_id
+     FROM print_orders ORDER BY created_at DESC LIMIT 5;'
+   ```
+
+   Find the row for your session. `submitted` with a Lulu job ID means the
+   sandbox API accepted the job. In the Lulu sandbox dashboard, open that job
+   and confirm its external ID matches the SQLite order ID, its quantity is
+   one, and the PDFs finish validation. The handoff creates the Lulu job.
+   Any subsequent Lulu sandbox payment is separate.
+
+5. To verify replay locally, open another Bash terminal, enter the same
+   listener signing secret, and replace `evt_REPLACE_ME` with the event ID
+   from step 4. The Stripe CLI must be logged into the same sandbox. The
+   script signs the original event body with a fresh timestamp and forwards
+   it to the local webhook.
+
+   ```bash
+   read -rsp 'Stripe listener signing secret: ' STRIPE_WEBHOOK_SECRET; echo
+   export STRIPE_WEBHOOK_SECRET
+   set -o pipefail
+   stripe events retrieve evt_REPLACE_ME | python3 -c '
+   import hashlib, hmac, os, sys, time, urllib.request
+   body = sys.stdin.buffer.read()
+   timestamp = str(int(time.time()))
+   secret = os.environ["STRIPE_WEBHOOK_SECRET"].encode()
+   signature = hmac.new(secret, timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+   request = urllib.request.Request(
+       "http://127.0.0.1:8080/v1/stripe/webhook",
+       data=body,
+       headers={"Content-Type": "application/json", "Stripe-Signature": f"t={timestamp},v1={signature}"},
+   )
+   with urllib.request.urlopen(request) as response:
+       print(response.status)
+   '
+   ```
+
+   Expect HTTP 204, the same SQLite job ID, and one Lulu job with that external
+   ID. Keep the same database for the original delivery and the replay.
+
+If the order shows `needs_review`, check the app log and search the Lulu
+sandbox for the SourceBound order ID. If it stays `submitting` after an
+interruption, check Lulu and reconcile the result before placing another
+order. An API timeout or lost response can leave Lulu with an accepted job.
+SourceBound keeps the claim in either state so that webhook delivery cannot
+create a second job.
+
+Run `go test ./...` for automated coverage with mocked Stripe and Lulu HTTP
+responses. The tests exercise concurrent and later webhook replays after an
+accepted submission and after an ambiguous Lulu error.
