@@ -137,6 +137,15 @@ func migrateRepositoryJobs(db *sql.DB) error {
 			return err
 		}
 	}
+	if version < 5 {
+		if _, err := tx.Exec(`
+			ALTER TABLE print_orders ADD COLUMN lulu_status TEXT
+				CHECK (lulu_status IN ('awaiting_payment', 'submitting', 'submitted', 'needs_review'));
+			ALTER TABLE print_orders ADD COLUMN lulu_job_id INTEGER;
+			PRAGMA user_version = 5;`); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 

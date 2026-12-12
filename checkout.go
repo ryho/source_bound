@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ type checkoutConfig struct {
 	taxCode                    string
 	amount                     int64
 	client                     *http.Client
+	lulu                       *luluConfig
 }
 
 func loadCheckout() (*checkoutConfig, error) {
@@ -52,13 +54,18 @@ func loadCheckout() (*checkoutConfig, error) {
 			return nil, errors.New("SOURCEBOUND_PRINT_TAX_CODE must be a Stripe product tax code")
 		}
 	}
-	return &checkoutConfig{
+	c := &checkoutConfig{
 		key: key, webhookSecret: secret, amount: amount, taxCode: taxCode,
 		origin: origin.Scheme + "://" + origin.Host,
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
-	}, nil
+	}
+	c.lulu, err = loadLulu(c.client)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func (c *checkoutConfig) displayPrice() string {
@@ -82,8 +89,16 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusConflict, "The PDF needs to be ready before checkout.")
 		return
 	}
+	var fulfillment sql.NullString
+	if c.lulu != nil {
+		if job.id != c.lulu.snapshot {
+			writeAPIError(w, http.StatusConflict, "This snapshot is outside the Lulu sandbox trial.")
+			return
+		}
+		fulfillment = sql.NullString{String: "awaiting_payment", Valid: true}
+	}
 	orderID := rand.Text()
-	if _, err := jobs.db.ExecContext(ctx, `INSERT INTO print_orders (id, repository_id, amount_cents) VALUES (?, ?, ?)`, orderID, job.id, c.amount); err != nil {
+	if _, err := jobs.db.ExecContext(ctx, `INSERT INTO print_orders (id, repository_id, amount_cents, lulu_status) VALUES (?, ?, ?, ?)`, orderID, job.id, c.amount, fulfillment); err != nil {
 		writeJobError(w, err)
 		return
 	}
@@ -109,6 +124,9 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 		"line_items[0][price_data][unit_amount]":            {strconv.FormatInt(c.amount, 10)},
 		"line_items[0][price_data][product_data][name]":     {"Printed copy of " + job.repository},
 		"adaptive_pricing[enabled]":                         {"false"},
+	}
+	if c.lulu != nil {
+		values.Set("phone_number_collection[enabled]", "true")
 	}
 	if c.taxCode != "" {
 		values.Set("automatic_tax[enabled]", "true")
@@ -165,13 +183,21 @@ func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Req
 		Live bool   `json:"livemode"`
 		Data struct {
 			Object struct {
-				ID            string `json:"id"`
-				OrderID       string `json:"client_reference_id"`
-				PaymentStatus string `json:"payment_status"`
-				Currency      string `json:"currency"`
-				Subtotal      int64  `json:"amount_subtotal"`
-				Total         int64  `json:"amount_total"`
-				Details       *struct {
+				ID            string          `json:"id"`
+				OrderID       string          `json:"client_reference_id"`
+				PaymentStatus string          `json:"payment_status"`
+				Currency      string          `json:"currency"`
+				Subtotal      int64           `json:"amount_subtotal"`
+				Total         int64           `json:"amount_total"`
+				Shipping      *stripeShipping `json:"shipping_details"`
+				Collected     *struct {
+					Shipping *stripeShipping `json:"shipping_details"`
+				} `json:"collected_information"`
+				Customer struct {
+					Email string `json:"email"`
+					Phone string `json:"phone"`
+				} `json:"customer_details"`
+				Details *struct {
 					Tax      int64 `json:"amount_tax"`
 					Shipping int64 `json:"amount_shipping"`
 					Discount int64 `json:"amount_discount"`
@@ -201,6 +227,23 @@ func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			writeJobError(w, err)
 			return
+		}
+		if jobs.checkout.lulu != nil {
+			shipping := session.Shipping
+			if session.Collected != nil && session.Collected.Shipping != nil {
+				shipping = session.Collected.Shipping
+			}
+			address := luluAddress{Email: session.Customer.Email, Phone: session.Customer.Phone}
+			if shipping != nil {
+				address.Name = shipping.Name
+				address.Street1, address.Street2 = shipping.Address.Line1, shipping.Address.Line2
+				address.City, address.State = shipping.Address.City, shipping.Address.State
+				address.Country, address.Postcode = shipping.Address.Country, shipping.Address.PostalCode
+			}
+			if err := jobs.fulfillLulu(r.Context(), session.OrderID, session.ID, session.Subtotal, address); err != nil {
+				writeJobError(w, err)
+				return
+			}
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
