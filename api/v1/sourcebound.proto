@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package sourcebound.v1;
+
+option go_package = "sourcebound/api/v1;apiv1";
+
+message RenderMetadata {
+  // The page title. Defaults to the uploaded filename.
+  string title = 1;
+}
+
+message Error {
+  string message = 1;
+}
+
+message SubmitRepository {
+  string repository_url = 1;
+  string expected_sha = 2;
+  string edition = 3;
+  repeated string include_paths = 4;
+  repeated string exclude_paths = 5;
+}
+
+message RepositoryLookup {
+  string repository_url = 1;
+  string branch = 2;
+  string current_sha = 3;
+  string commit_date = 4;
+  RepositoryJob snapshot = 5;
+}
+
+message RepositoryJob {
+  string id = 1;
+  string repository_url = 2;
+  // queued, running, ready, or failed.
+  string status = 3;
+  string permalink = 4;
+  string pdf_url = 5;
+  string error = 6;
+  string created_at = 7;
+  string finished_at = 8;
+  int32 source_files = 9;
+  int32 skipped_files = 10;
+  string branch = 11;
+  string commit_sha = 12;
+  string commit_date = 13;
+  string edition = 14;
+  repeated string omitted_files = 15;
+}

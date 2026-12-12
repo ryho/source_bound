@@ -1,0 +1,193 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/signintech/gopdf"
+)
+
+type bookEntry struct {
+	path  string
+	start int
+	pages int
+	sha   [32]byte
+}
+
+type bookLine struct {
+	x, y float64
+	size int
+	text string
+}
+
+const (
+	bookLeft       = 64
+	bookRight      = pageWidth - bookLeft
+	bookTOCRows    = 21
+	bookTOCRowStep = 26
+)
+
+func bookAnchor(page int) string {
+	return "source-" + strconv.Itoa(page)
+}
+
+func humanTimestamp(t time.Time) string {
+	return t.UTC().Format("Jan 2, 2006 at 3:04 PM UTC")
+}
+
+func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, string) error, edition repositoryEdition, contents []bookEntry, sourcePages int) (int, error) {
+	writeLines := func(lines ...bookLine) error {
+		for _, line := range lines {
+			if err := label(line.x, line.y, line.size, line.text); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	rule := func(y float64) {
+		pdf.SetStrokeColor(40, 84, 66)
+		pdf.SetLineWidth(1)
+		pdf.Line(bookLeft, y, bookRight, y)
+	}
+	fit := func(text string, size int, width float64) (string, error) {
+		if err := pdf.SetFont("Title", "", size); err != nil {
+			return "", err
+		}
+		if err := pdf.SetCharSpacing(0); err != nil {
+			return "", err
+		}
+		return fitBookLine(pdf, text, width)
+	}
+
+	tocPages := (len(contents) + bookTOCRows - 1) / bookTOCRows
+	frontPages := 3 + tocPages
+	owner, name, _ := strings.Cut(edition.repository, "/")
+	pdf.SetInfo(gopdf.PdfInfo{Title: edition.repository, Subject: "Source edition at " + edition.sha})
+	pdf.SetTextColor(40, 84, 66)
+	rule(104)
+	coverTitle, err := fit(name, 40, bookRight-bookLeft)
+	if err != nil {
+		return 0, err
+	}
+	branch, err := fit(edition.branch, 13, bookRight-bookLeft-128)
+	if err != nil {
+		return 0, err
+	}
+	editionLabel := "Repository source edition"
+	if edition.mode == fullEdition {
+		editionLabel = "Full repository edition"
+	}
+	if err := writeLines(
+		bookLine{bookLeft, 92, 12, "SOURCEBOUND"},
+		bookLine{bookLeft, 247, 20, owner + " /"},
+		bookLine{bookLeft, 304, 40, coverTitle},
+		bookLine{bookLeft, 346, 16, editionLabel},
+		bookLine{bookLeft, 644, 13, branch + "  /  " + edition.committed.Format("Jan 2, 2006")},
+	); err != nil {
+		return 0, err
+	}
+	rule(665)
+
+	pdf.AddPage()
+	pdf.SetTextColor(24, 40, 32)
+	rule(120)
+	repository, err := fit("github.com/"+edition.repository, 13, bookRight-bookLeft)
+	if err != nil {
+		return 0, err
+	}
+	if err := writeLines(
+		bookLine{bookLeft, 103, 34, "About this edition"},
+		bookLine{bookLeft, 169, 10, "REPOSITORY"},
+		bookLine{bookLeft, 191, 13, repository},
+		bookLine{bookLeft, 228, 10, "BRANCH"},
+		bookLine{bookLeft, 250, 13, branch},
+		bookLine{bookLeft, 287, 10, "COMMIT SHA"},
+		bookLine{bookLeft, 309, 12, edition.sha},
+		bookLine{bookLeft, 346, 10, "COMMIT DATE"},
+		bookLine{bookLeft, 368, 13, humanTimestamp(edition.committed)},
+		bookLine{bookLeft, 448, 16, "Recovering the source"},
+		bookLine{bookLeft, 474, 11, fmt.Sprintf("Scan calibration page %d and the source pages at 300 DPI in grayscale.", frontPages)},
+		bookLine{bookLeft, 492, 11, "Use the contents to group scans by file."},
+		bookLine{bookLeft, 510, 11, "Recover each file with recover-book and its SHA-256 from the contents."},
+		bookLine{bookLeft, 552, 11, fmt.Sprintf("%d text files across %d source pages", len(contents), sourcePages)},
+		bookLine{bookRight - 12, 745, 10, "2"},
+	); err != nil {
+		return 0, err
+	}
+	pdf.AddExternalLink("https://github.com/"+edition.repository+"/commit/"+edition.sha, bookLeft, 296, bookRight-bookLeft, 16)
+
+	for i, entry := range contents {
+		row := i % bookTOCRows
+		if row == 0 {
+			pdf.AddPage()
+			rule(120)
+			heading := "Table of contents"
+			if i > 0 {
+				heading = "Table of contents (continued)"
+			}
+			if err := writeLines(
+				bookLine{bookLeft, 103, 28, heading},
+				bookLine{bookLeft, 143, 9, "PATH"},
+				bookLine{bookRight - 58, 143, 9, "PAGE"},
+				bookLine{bookRight - 18, 745, 10, strconv.Itoa(3 + i/bookTOCRows)},
+			); err != nil {
+				return 0, err
+			}
+		}
+		y := float64(166 + row*bookTOCRowStep)
+		name, err := fit(entry.path, 10, bookRight-bookLeft-70)
+		if err != nil {
+			return 0, err
+		}
+		first := frontPages + entry.start + 1
+		pages := strconv.Itoa(first)
+		if entry.pages > 1 {
+			pages += "-" + strconv.Itoa(first+entry.pages-1)
+		}
+		if err := writeLines(
+			bookLine{bookLeft, y, 10, name},
+			bookLine{bookRight - 58, y, 10, pages},
+			bookLine{bookLeft, y + 10, 8, fmt.Sprintf("%x", entry.sha)},
+		); err != nil {
+			return 0, err
+		}
+		pdf.AddInternalLink(bookAnchor(entry.start), bookLeft, y-13, bookRight-bookLeft, 17)
+	}
+	pdf.SetTextColor(0, 0, 0)
+	return frontPages, nil
+}
+
+// Keep both the directory and filename visible for paths that exceed a row.
+func fitBookLine(pdf *gopdf.GoPdf, value string, width float64) (string, error) {
+	text := []rune(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(value, "?")))
+	shortened := string(text)
+	measured, err := pdf.MeasureTextWidth(shortened)
+	if err != nil || measured <= width {
+		return shortened, err
+	}
+	shortened = "..."
+	for low, high := 1, len(text)-1; low <= high; {
+		keep := (low + high) / 2
+		start := (keep + 1) / 2
+		candidate := string(text[:start]) + "..." + string(text[len(text)-(keep-start):])
+		measured, err := pdf.MeasureTextWidth(candidate)
+		if err != nil {
+			return "", err
+		}
+		if measured <= width {
+			shortened = candidate
+			low = keep + 1
+		} else {
+			high = keep - 1
+		}
+	}
+	return shortened, nil
+}

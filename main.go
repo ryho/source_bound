@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 )
 
-const usage = "usage: sourcebound render SOURCE OUTPUT.pdf\n       sourcebound recover SCAN OUTPUT"
+const usage = "usage: sourcebound render SOURCE OUTPUT.pdf\n       sourcebound recover SCAN OUTPUT\n       sourcebound recover-book CALIBRATION SHA256 OUTPUT SCAN...\n       sourcebound serve [ADDRESS]"
 
 // Publish a complete output only if the destination does not already exist.
 func saveNew(path string, data []byte) error {
@@ -30,6 +30,27 @@ func saveNew(path string, data []byte) error {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "recover-book" {
+		if len(args) < 5 {
+			return errors.New(usage)
+		}
+		data, err := recoverBookFile(args[1], args[2], args[4:])
+		if err != nil {
+			return err
+		}
+		return saveNew(args[3], data)
+	}
+	if len(args) > 0 && args[0] == "serve" {
+		switch len(args) {
+		case 1:
+			return serve("127.0.0.1:8080")
+		case 2:
+			if args[1] != "" {
+				return serve(args[1])
+			}
+		}
+		return errors.New(usage)
+	}
 	if len(args) != 3 || (args[0] != "render" && args[0] != "recover") {
 		return errors.New(usage)
 	}
@@ -41,13 +62,12 @@ func run(args []string) error {
 	var data []byte
 	switch args[0] {
 	case "render":
-		const maxInput = maxRows*columns + maxRows - 1
-		source, err := io.ReadAll(io.LimitReader(input, maxInput+1))
+		source, err := io.ReadAll(io.LimitReader(input, maxSourceBytes+1))
 		if err != nil {
 			return err
 		}
-		if len(source) > maxInput {
-			return errors.New("file exceeds single-page SB1 capacity")
+		if len(source) > maxSourceBytes {
+			return fmt.Errorf("source file exceeds %d bytes", maxSourceBytes)
 		}
 		data, err = render(filepath.Base(args[1]), source)
 		if err != nil {

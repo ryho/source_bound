@@ -3,10 +3,10 @@ Takes GitHub repos and turns them into OCR-able printed books
 
 ## First milestone
 
-This prototype prints one short file on a US Letter page and recovers it
-offline from an upright, full-page raster scan. The page includes the visible
-source, a character reference for the OCR reader, and the SHA-256 of the
-original bytes. Recovery verifies the checksum before writing the output.
+This prototype prints a source file on one or more US Letter pages. Each page
+includes the visible source, a character reference for the OCR reader, and
+the SHA-256 of the bytes on that page. Recovery verifies the checksum before
+writing the output from an upright, full-page raster scan.
 
 Build the standalone CLI with Go 1.26 or later. The first build downloads
 the Go modules. Rendering and recovery run offline using the compiled binary
@@ -29,17 +29,129 @@ its exact bytes with the Go reader.
 For a physical trial, print the PDF on US Letter at actual size, scan the whole
 sheet upright at 300 DPI in grayscale, and pass the image to the same recovery
 command. The pilot assumes the page edges align with the image edges. Camera
-perspective, cropped or skewed scans, and multi-page files are future work.
+perspective and cropped or skewed scans are future work.
 
-## Pilot page format (SB1)
+For a multi-page PDF, scan each page separately and recover it to its own file.
+Concatenate the recovered files in printed page order, for example
+`cat part-1 part-2 > recovered.go.txt`. The parts already contain any original
+line endings, so join them without inserting any separators.
+
+## HTTP API
+
+Start the server with `./sourcebound serve`. It listens on
+`127.0.0.1:8080` by default. Pass an address as the next argument to
+override it. Open [the local web page](http://127.0.0.1:8080/) to queue a
+GitHub repository, render a source file, or recover a scan.
+
+### GitHub repositories
+
+Paste a public repository URL such as `https://github.com/octocat/Hello-World`.
+Choose **Look up repository** to see GitHub's current default-branch SHA and
+open a saved snapshot if one exists. Choose **Take snapshot** to queue the
+displayed commit and open its permalink. If the branch moved since lookup,
+look it up again to review the new SHA. A background worker downloads that exact SHA
+and renders the text files in path order. The PDF opens with a cover,
+edition details, and a clickable table of contents showing each file's
+printed page range. The PDF and job permalink show the branch, full commit
+SHA, and commit date. Each submission gets its own permalink and snapshot.
+Earlier PDFs remain available through the same links.
+
+New repository books use the compact SB3 layout, with 56 rows of 96 cells
+per source page. Each book has one calibration page, and the contents list
+one SHA-256 per file. For recovery, scan the calibration page and every page
+of the file at 300 DPI in grayscale. Use the file's SHA from the contents.
+
+```sh
+./sourcebound recover-book calibration.png FILE_SHA256 recovered.txt scan-1.png scan-2.png
+```
+
+The command orders the scans by their printed part numbers and verifies the
+complete file before writing it. The web scan form and the `recover` command
+handle SB1 and SB2 scans.
+
+SQLite stores the queue and finished PDFs in `sourcebound.db` in the working
+directory. Set `SOURCEBOUND_DB` to choose another path. Keep the same database
+and server address to reuse permalinks after a restart. Queued jobs survive
+restarts, and interrupted work is picked up again when its worker lease expires.
+
+Repository jobs include regular UTF-8 files without NUL bytes, up to 8 MiB
+of combined text and 32,768 source pages. Archives may be
+up to 32 MiB compressed and 64 MiB unpacked. The detail page reports skipped
+entries and any processing error.
+
+New snapshots default to **Source edition**. It keeps runtime source, root build
+manifests and exact local paths quoted in them, and reader-facing files such as
+the README and license. It omits conventional test and fixture paths, CI,
+contributor tooling, vendor trees, build output, root changelogs, and
+supplementary docs.
+Unfamiliar paths are retained. Choose **Full repository** to print all eligible
+text files, or give exact include and exclude paths in **Customize included
+files**. The permalink shows omitted files and their reasons. Source edition
+does not enforce an 800-page target.
+
+API submissions use `edition` (`source` or `full`), with optional
+`includePaths` and `excludePaths` arrays for a source edition.
+
+```sh
+curl -i http://127.0.0.1:8080/v1/repositories \
+  -H 'Content-Type: application/json' \
+  -d '{"repositoryUrl":"https://github.com/octocat/Hello-World"}'
+```
+
+The response is `202 Accepted` with a `Location` header for the permalink.
+The submission also accepts binary Protobuf with `application/proto`.
+`GET /v1/repositories/lookup?url=...` returns the current SHA and a saved
+snapshot if available. Pass that SHA as `expectedSha` in the submission to
+pin the render or receive `409 Conflict` if the branch has moved.
+`GET /v1/repositories/{id}` returns the job status as JSON, with a
+`pdfUrl` once the job is ready.
+
+### Single file render and scan recovery
+
+`/v1/render` and `/v1/recover` take a `multipart/form-data` request with a
+`file` part containing the original bytes. Render returns a PDF and recover
+returns the original source bytes once the checksum matches.
+
+```sh
+curl --fail-with-body -F 'file=@examples/greeting.go' \
+  -F 'metadata={"title":"Greeting"};type=application/json' \
+  http://127.0.0.1:8080/v1/render -o proof.pdf
+
+pdftoppm -singlefile -r 300 -png proof.pdf scan
+curl --fail-with-body -F 'file=@scan.png' \
+  http://127.0.0.1:8080/v1/recover -o recovered.go.txt
+cmp examples/greeting.go recovered.go.txt
+```
+
+Render accepts an optional `metadata` part defined by
+[`RenderMetadata`](api/v1/sourcebound.proto). Send it as ProtoJSON
+(`application/json`) or binary Protobuf (`application/proto`). The page
+title defaults to the uploaded filename. Metadata is limited to 4 KiB.
+Scans are limited to 32 MiB, 20 million pixels, and 10,000 pixels per side.
+Render accepts up to 845 KiB of source and 512 printed pages. Long lines wrap
+across rows, and the rendered page count depends on the source content. Upload
+and processing errors are returned as JSON using the `Error` message in the
+same schema.
+
+After editing the schema, regenerate the Go types with `protoc` and
+`protoc-gen-go` on your PATH.
+
+```sh
+protoc --go_out=. --go_opt=paths=source_relative api/v1/sourcebound.proto
+```
+
+## Page formats
 
 Coordinates are in PDF points from the top left of a 612 by 792 point page.
 All machine-read rows start at x=50 with 64 cells, 8 points wide and 16 high.
-At y=102 the header gives the format ID and number of source rows, separated
-by a space. Source rows begin at y=136. There are at most 26 rows, including
-the final empty row when a file ends with a newline. Oversized files are
-rejected before rendering. The title is a display label. The person recovering
-the file chooses the output path.
+The header at y=102 starts with the format ID and row count. Source rows begin
+at y=136. There are at most 26 rows. The title and footer page number are for
+the reader. Recovery reads one page at a time.
+
+### SB1
+
+Files that fit the original single-page layout use an `SB1 <rows>` header.
+The row count includes a final empty row if the source ends with LF.
 
 Split the bytes at LF to obtain the rows. Within each row, literal backslashes
 are doubled, tabs become `\t`, CR becomes `\r`, and each trailing space
@@ -47,7 +159,57 @@ becomes `\s`. Other bytes outside printable ASCII become `\xhh` (lowercase
 hex). Internal spaces occupy blank cells. After reading, trim unused blank
 cells at the right edge, reverse the escapes, and join rows with LF.
 
+### SB2
+
+Pages from larger or wrapped files use an `SB2 <rows> <lf-mask>` header.
+Each physical row uses the same byte escapes as SB1. The mask is lowercase
+hexadecimal. Bit 0 corresponds to the first printed row, and each set bit
+means an original LF follows that row. Recovery concatenates the decoded rows
+and inserts LF only where the mask specifies it, including after the final
+row when applicable.
+
+### Character reference and checksum
+
 Rows at y=608 and 624 contain the printable ASCII characters 32 through 126
 in order, starting a new row after the first 64. These glyphs are the OCR
 templates. The row at y=678 contains the lowercase hexadecimal SHA-256 of the
-original file. A mismatch means the recovery failed.
+recovered page bytes. A mismatch means the recovery failed.
+
+### SB3 repository books
+
+The grid starts at x=42 with 96 cells, 5.5 points wide and 11 points high.
+The header at y=76 is `SB3 <file-id> <part> <parts> <rows> <lf-mask>`.
+Source rows begin at y=96. Parts and file IDs start at one, and the mask
+uses the same rules as SB2. The calibration page contains the header
+`SB3 CALIBRATION` and the printable ASCII character reference at y=96.
+Each SHA-256 in the contents covers one complete original file.
+
+### Printed-book checkout preview
+
+Run the server with these environment variables to show test checkout on ready
+repository pages:
+
+- `STRIPE_SECRET_KEY` — a Stripe test-mode API key.
+- `STRIPE_WEBHOOK_SECRET` — the signing secret for the test endpoint at
+  `/v1/stripe/webhook`. Subscribe to `checkout.session.completed` and
+  `checkout.session.async_payment_succeeded`. For local testing, run the Stripe
+  CLI listener below and use the signing secret it prints.
+- `SOURCEBOUND_PUBLIC_URL` — the app's origin, such as `http://127.0.0.1:8080`.
+- `SOURCEBOUND_PRINT_PRICE_CENTS` — the flat USD test price in cents, before tax.
+- `SOURCEBOUND_PRINT_TAX_CODE` — set to your confirmed Stripe product tax code to
+  enable automatic tax. Stripe lists `txcd_35010000` for bound physical books.
+  Set the sandbox head-office address and add a test registration for the
+  jurisdiction you want to test in the Stripe Dashboard under **Tax**.
+  [Stripe tax codes](https://docs.stripe.com/tax/tax-codes) ·
+  [Stripe Tax testing](https://docs.stripe.com/tax/testing)
+
+```sh
+stripe listen \
+  --events checkout.session.completed,checkout.session.async_payment_succeeded \
+  --forward-to http://127.0.0.1:8080/v1/stripe/webhook
+```
+
+Checkout collects a US shipping address. Confirmed test payments are recorded
+in SQLite's `print_orders` table with the subtotal, tax, and total in cents.
+Live payments, Lulu quotes, print-ready covers,
+and fulfillment are pending.

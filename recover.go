@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -27,10 +26,14 @@ const pixelsPerPoint = 4
 type glyph [rowHeight * pixelsPerPoint]uint32
 
 func sample(page *image.Gray, top, col int) (g glyph) {
-	x := (left + col*cellWidth) * pixelsPerPoint
-	for y := range g {
+	return sampleGrid(page, top, col, left, cellWidth*pixelsPerPoint, rowHeight)
+}
+
+func sampleGrid(page *image.Gray, top, col, gridLeft, cellPixels, height int) (g glyph) {
+	x := gridLeft*pixelsPerPoint + col*cellPixels
+	for y := 0; y < height*pixelsPerPoint; y++ {
 		offset := page.PixOffset(x, top*pixelsPerPoint+y)
-		for _, p := range page.Pix[offset : offset+cellWidth*pixelsPerPoint] {
+		for _, p := range page.Pix[offset : offset+cellPixels] {
 			g[y] <<= 1
 			if p < 165 {
 				g[y] |= 1
@@ -89,7 +92,7 @@ func distance(a, b *glyph, cutoff int) int {
 	return sum
 }
 
-func recoverPage(scan image.Image) ([]byte, error) {
+func normalizeScan(scan image.Image) (*image.Gray, error) {
 	b := scan.Bounds()
 	if b.Empty() || math.Abs(float64(b.Dx())/float64(b.Dy())-float64(pageWidth)/pageHeight) > 0.008 {
 		return nil, errors.New("expected an upright, uncropped US Letter image")
@@ -99,11 +102,15 @@ func recoverPage(scan image.Image) ([]byte, error) {
 	draw.Draw(page, page.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.CatmullRom.Scale(page, page.Bounds(), scan, b, draw.Over, nil)
 
+	return page, nil
+}
+
+func scanRowReader(referenceSample, pageSample func(int, int) glyph, referenceWidth, referenceTop, referenceHeight, rowWidth int) (func(int) string, error) {
 	var reference [len(alphabet)]glyph
 	var tops, bottoms [len(alphabet)]int
 	seen := make(map[glyph]bool, len(reference))
 	for i := range reference {
-		g := sample(page, alphabetTop+(i/columns)*rowHeight, i%columns)
+		g := referenceSample(referenceTop+(i/referenceWidth)*referenceHeight, i%referenceWidth)
 		if seen[g] {
 			return nil, errors.New("unreadable character reference; check scan alignment")
 		}
@@ -111,10 +118,10 @@ func recoverPage(scan image.Image) ([]byte, error) {
 		tops[i], bottoms[i] = verticalSpan(g)
 		seen[g] = true
 	}
-	readRow := func(top int) string {
-		var row [columns]byte
+	return func(top int) string {
+		row := make([]byte, rowWidth)
 		for col := range row {
-			g := sample(page, top, col)
+			g := pageSample(top, col)
 			best := math.MaxInt
 			samples := shiftedSamples(g)
 			topEdge, bottomEdge := verticalSpan(g)
@@ -131,23 +138,60 @@ func recoverPage(scan image.Image) ([]byte, error) {
 				}
 			}
 		}
-		return strings.TrimRight(string(row[:]), " ")
+		return strings.TrimRight(string(row), " ")
+	}, nil
+}
+
+func recoverPage(scan image.Image) ([]byte, error) {
+	page, err := normalizeScan(scan)
+	if err != nil {
+		return nil, err
+	}
+	pageSample := func(top, col int) glyph { return sample(page, top, col) }
+	readRow, err := scanRowReader(pageSample, pageSample, columns, alphabetTop, rowHeight, columns)
+	if err != nil {
+		return nil, err
 	}
 	header := readRow(headerTop)
-	count, err := strconv.Atoi(strings.TrimPrefix(header, "SB1 "))
-	if err != nil || count < 1 || count > maxRows || header != fmt.Sprintf("SB1 %d", count) {
-		return nil, errors.New("unreadable SB1 header or row count; check scan alignment")
+	count, newlines, err := parsePageHeader(header)
+	if err != nil {
+		return nil, err
 	}
-	lines := make([][]byte, count)
-	for i := range lines {
-		lines[i], err = decodeLine(readRow(bodyTop + i*rowHeight))
+	var data []byte
+	for i := 0; i < count; i++ {
+		line, err := decodeLine(readRow(bodyTop + i*rowHeight))
 		if err != nil {
 			return nil, fmt.Errorf("row %d: %w", i+1, err)
 		}
+		data = append(data, line...)
+		if newlines&(1<<i) != 0 {
+			data = append(data, '\n')
+		}
 	}
-	data := bytes.Join(lines, []byte{'\n'})
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != readRow(digestTop) {
 		return nil, errors.New("checksum mismatch; scan did not verify")
 	}
 	return data, nil
+}
+
+func parsePageHeader(header string) (count int, newlines uint32, err error) {
+	badHeader := errors.New("unreadable Sourcebound page header; check scan alignment")
+	fields := strings.Split(header, " ")
+	if len(fields) < 2 {
+		return 0, 0, badHeader
+	}
+	count, err = strconv.Atoi(fields[1])
+	if err != nil || count < 1 || count > maxRows {
+		return 0, 0, badHeader
+	}
+	if header == fmt.Sprintf("SB1 %d", count) {
+		return count, (uint32(1) << (count - 1)) - 1, nil
+	}
+	if len(fields) == 3 && fields[0] == "SB2" {
+		mask, err := strconv.ParseUint(fields[2], 16, maxRows)
+		if err == nil && mask < 1<<count && header == fmt.Sprintf("SB2 %d %x", count, mask) {
+			return count, uint32(mask), nil
+		}
+	}
+	return 0, 0, badHeader
 }

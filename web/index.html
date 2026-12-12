@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sourcebound</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      color: #202722;
+      background: #f3f1e9;
+      --paper: #fcfbf6;
+      --line: #d6d7c9;
+      --green: #285442;
+      --muted: #4e5b50;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+
+    main {
+      max-width: 66rem;
+      margin: 0 auto;
+      padding: clamp(2.5rem, 8vw, 6rem) clamp(1rem, 4vw, 2rem);
+    }
+
+    header {
+      padding: 1.25rem 0 1.75rem;
+      border-top: 3px solid var(--green);
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 1.5rem;
+    }
+
+    h1, h2 {
+      font-family: Georgia, serif;
+      font-weight: 500;
+      margin: 0;
+    }
+
+    h1 {
+      font-size: clamp(2.75rem, 8vw, 5.5rem);
+      line-height: 1;
+      letter-spacing: -.065em;
+    }
+
+    h2 { font-size: 1.75rem; letter-spacing: -.03em; }
+
+    p { margin: 0; line-height: 1.55; }
+    header p { margin-top: .75rem; color: var(--muted); }
+
+    .forms {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+      padding: clamp(1.1rem, 4vw, 1.75rem);
+      border: 1px solid var(--line);
+      border-radius: .5rem;
+      background: var(--paper);
+    }
+
+    .description { margin-top: .35rem; color: var(--muted); }
+
+    .repository-form { margin-bottom: 1rem; }
+    #repository-result { overflow-wrap: anywhere; }
+    #repository-result button { margin-top: .75rem; }
+
+    .repository-fields {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      gap: .75rem;
+    }
+
+    label {
+      display: block;
+      margin-bottom: .4rem;
+      font-size: .9rem;
+      font-weight: 650;
+    }
+
+    label span { font-weight: 400; color: var(--muted); }
+
+    input, button, select, textarea {
+      font: inherit;
+      font-size: .9rem;
+    }
+
+    input, select, textarea {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      padding: .65rem;
+      border: 1px solid #a5b0a2;
+      border-radius: .3rem;
+      background: white;
+      color: inherit;
+    }
+
+    input[type="file"]::file-selector-button {
+      margin-right: .6rem;
+      padding: .35rem .55rem;
+      border: 1px solid var(--line);
+      border-radius: .25rem;
+      background: #edf0e8;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .65rem 1rem;
+      margin-top: auto;
+    }
+
+    button {
+      padding: .65rem 1rem;
+      border: 1px solid var(--green);
+      border-radius: .3rem;
+      background: var(--green);
+      color: white;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) { background: #1d4032; }
+    button:disabled { opacity: .65; cursor: progress; }
+    a { color: var(--green); font-weight: 650; text-underline-offset: .2em; }
+    :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+
+    .status {
+      flex-basis: 100%;
+      color: var(--muted);
+      font-size: .875rem;
+    }
+
+    .status:empty { display: none; }
+    .status[data-error] { color: #a12f25; }
+
+    @media (max-width: 43rem) {
+      .forms { grid-template-columns: 1fr; }
+      .repository-fields { grid-template-columns: 1fr; }
+      .repository-fields button { justify-self: start; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Sourcebound</h1>
+      <p>Turn source code into a printable PDF and recover it from scans.</p>
+    </header>
+
+    <form class="repository-form" id="repository-form" action="/v1/repositories" method="post">
+      <div>
+        <h2>Print a GitHub repository</h2>
+        <p class="description">Check the current GitHub commit and find saved snapshots.</p>
+      </div>
+      <div class="repository-fields">
+        <div>
+          <label for="repository-url">GitHub repository URL</label>
+          <input id="repository-url" type="url" placeholder="https://github.com/owner/repository" required>
+        </div>
+        <button type="submit">Look up repository</button>
+      </div>
+      <div id="repository-result" hidden>
+        <p id="repository-head"></p>
+        <p id="snapshot-summary"></p>
+        <a id="snapshot-link" hidden>Open saved snapshot</a>
+        <label for="edition">Edition</label>
+        <select id="edition">
+          <option value="source" selected>Source edition</option>
+          <option value="full">Full repository</option>
+        </select>
+        <details id="edition-overrides">
+          <summary>Customize included files</summary>
+          <p class="description">Enter exact repository-relative paths, one per line.</p>
+          <label for="include-paths">Always include</label>
+          <textarea id="include-paths" rows="2"></textarea>
+          <label for="exclude-paths">Always exclude</label>
+          <textarea id="exclude-paths" rows="2"></textarea>
+        </details>
+        <div><button type="button" id="take-snapshot">Take snapshot</button></div>
+      </div>
+      <p class="status" role="status"></p>
+    </form>
+
+    <div class="forms">
+      <form data-upload action="/v1/render" method="post" enctype="multipart/form-data">
+        <div>
+          <h2>Render a PDF</h2>
+          <p class="description" id="source-help">Long lines wrap and larger files span multiple US Letter pages.</p>
+        </div>
+        <div>
+          <label for="source-file">Source file</label>
+          <input id="source-file" name="file" type="file" aria-describedby="source-help" required>
+        </div>
+        <div>
+          <label for="page-title">Page title <span>(optional)</span></label>
+          <input id="page-title" type="text" placeholder="Defaults to the filename">
+        </div>
+        <div class="actions">
+          <button type="submit">Render PDF</button>
+          <a download="source.pdf" hidden>Download PDF</a>
+          <p class="status" role="status"></p>
+        </div>
+      </form>
+
+      <form data-upload action="/v1/recover" method="post" enctype="multipart/form-data">
+        <div>
+          <h2>Recover a file</h2>
+          <p class="description" id="scan-help">Upload one upright SB1 or SB2 scan at a time, up to 32 MiB. For SB3 repository books, use the <code>recover-book</code> command with the calibration scan and the file SHA from the contents.</p>
+        </div>
+        <div>
+          <label for="scan-file">Scan image</label>
+          <input id="scan-file" name="file" type="file"
+            accept=".png,.jpg,.jpeg,.tif,.tiff,.gif,.bmp,.webp" aria-describedby="scan-help" required>
+        </div>
+        <div class="actions">
+          <button type="submit">Recover file</button>
+          <a download="recovered" hidden>Download recovered file</a>
+          <p class="status" role="status"></p>
+        </div>
+      </form>
+    </div>
+  </main>
+  <script>
+    async function responseError(response) {
+      const error = await response.json().catch(() => null);
+      return error?.message || `Request failed (HTTP ${response.status}).`;
+    }
+
+    const repositoryForm = document.querySelector("#repository-form");
+    const repositoryInput = document.querySelector("#repository-url");
+    const lookupButton = repositoryForm.querySelector('button[type="submit"]');
+    const takeSnapshot = document.querySelector("#take-snapshot");
+    const lookupResult = document.querySelector("#repository-result");
+    const repositoryStatus = repositoryForm.querySelector(".status");
+    const edition = document.querySelector("#edition");
+    edition.addEventListener("change", () => {
+      document.querySelector("#edition-overrides").hidden = edition.value === "full";
+    });
+    let inspectedRepository;
+
+    repositoryInput.addEventListener("input", () => {
+      inspectedRepository = undefined;
+      lookupResult.hidden = true;
+      repositoryStatus.textContent = "";
+    });
+
+    repositoryForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      lookupResult.hidden = true;
+      inspectedRepository = undefined;
+      lookupButton.disabled = repositoryInput.disabled = true;
+      repositoryStatus.removeAttribute("data-error");
+      repositoryStatus.textContent = "Looking up repository…";
+      try {
+        const query = new URLSearchParams({ url: repositoryInput.value.trim() });
+        const response = await fetch("/v1/repositories/lookup?" + query);
+        if (!response.ok) throw new Error(await responseError(response));
+        inspectedRepository = await response.json();
+        const { branch, currentSha, snapshot } = inspectedRepository;
+        document.querySelector("#repository-head").textContent = `Current GitHub SHA on ${branch}: ${currentSha}`;
+        const summary = document.querySelector("#snapshot-summary");
+        const link = document.querySelector("#snapshot-link");
+        link.hidden = !snapshot;
+        if (snapshot) {
+          link.href = snapshot.permalink;
+          summary.textContent = snapshot.commitSha === currentSha
+            ? "A snapshot of this commit is available."
+            : `Saved snapshot: ${snapshot.commitSha || "SHA unavailable"}.`;
+        } else {
+          summary.textContent = "No saved snapshots yet.";
+        }
+        lookupResult.hidden = false;
+        repositoryStatus.textContent = "";
+      } catch (error) {
+        repositoryStatus.setAttribute("data-error", "");
+        repositoryStatus.textContent = error.message;
+      } finally {
+        lookupButton.disabled = repositoryInput.disabled = false;
+      }
+    });
+
+    takeSnapshot.addEventListener("click", async () => {
+      if (!inspectedRepository) return;
+      const { repositoryUrl, currentSha } = inspectedRepository;
+      const submission = { repositoryUrl, expectedSha: currentSha, edition: edition.value };
+      if (edition.value === "source") {
+        const paths = (id) => document.getElementById(id).value.split(/\r?\n/).map(path => path.trim()).filter(Boolean);
+        submission.includePaths = paths("include-paths");
+        submission.excludePaths = paths("exclude-paths");
+      }
+      lookupButton.disabled = repositoryInput.disabled = takeSnapshot.disabled = true;
+      repositoryStatus.removeAttribute("data-error");
+      repositoryStatus.textContent = "Queuing snapshot…";
+      try {
+        const response = await fetch(repositoryForm.action, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(submission),
+        });
+        if (!response.ok) {
+          repositoryStatus.setAttribute("data-error", "");
+          repositoryStatus.textContent = await responseError(response);
+          if (response.status === 409) lookupResult.hidden = true;
+          return;
+        }
+        const job = await response.json();
+        window.location.assign(job.permalink);
+      } catch {
+        repositoryStatus.setAttribute("data-error", "");
+        repositoryStatus.textContent = "The snapshot could not be queued. Try again.";
+      } finally {
+        lookupButton.disabled = repositoryInput.disabled = takeSnapshot.disabled = false;
+      }
+    });
+
+    for (const form of document.querySelectorAll("form[data-upload]")) {
+      const button = form.querySelector("button");
+      const download = form.querySelector("a[download]");
+      const status = form.querySelector(".status");
+      let downloadURL;
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const body = new FormData(form);
+        const title = form.querySelector("#page-title")?.value.trim();
+        if (title) {
+          body.set("metadata", new Blob([JSON.stringify({ title })], { type: "application/json" }));
+        }
+
+        if (downloadURL) {
+          URL.revokeObjectURL(downloadURL);
+          downloadURL = undefined;
+          download.removeAttribute("href");
+          download.hidden = true;
+        }
+        button.disabled = true;
+        status.removeAttribute("data-error");
+        status.textContent = "Processing…";
+
+        try {
+          const response = await fetch(form.action, { method: "POST", body });
+          if (!response.ok) {
+            status.setAttribute("data-error", "");
+            status.textContent = await responseError(response);
+            return;
+          }
+          downloadURL = URL.createObjectURL(await response.blob());
+          download.href = downloadURL;
+          download.hidden = false;
+          status.textContent = "Ready to download.";
+        } catch {
+          status.setAttribute("data-error", "");
+          status.textContent = "The request could not be completed. Try again.";
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+  </script>
+</body>
+</html>

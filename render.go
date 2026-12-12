@@ -11,12 +11,100 @@ import (
 	"golang.org/x/image/font/gofont/goregular"
 )
 
-func render(name string, data []byte) ([]byte, error) {
-	rows := bytes.Split(data, []byte{'\n'})
-	if len(rows) > maxRows {
-		return nil, fmt.Errorf("SB1 supports %d rows; file needs %d", maxRows, len(rows))
-	}
+type sourcePage struct {
+	rows                []string
+	newlines            uint64 // Bit i marks an original LF after printed row i.
+	data                []byte
+	title               string
+	legacy              bool
+	fileID, part, parts int
+}
 
+type sourceFile struct {
+	name string
+	data []byte
+}
+
+func paginate(data []byte, pageLimit, rowLimit, widthLimit int) ([]sourcePage, bool) {
+	if pageLimit == 0 {
+		return nil, false
+	}
+	var pages []sourcePage
+	var page sourcePage
+	start, offset := 0, 0
+	remaining := data
+	for {
+		line, rest, hasLF := bytes.Cut(remaining, []byte{'\n'})
+		for {
+			if len(page.rows) == rowLimit {
+				page.data = data[start:offset]
+				pages = append(pages, page)
+				if len(pages) == pageLimit {
+					return nil, false
+				}
+				page = sourcePage{}
+				start = offset
+			}
+			n := textRowLength(line, widthLimit)
+			page.rows = append(page.rows, encodeLine(line[:n]))
+			offset += n
+			if n == len(line) {
+				if hasLF {
+					page.newlines |= 1 << (len(page.rows) - 1)
+					offset++
+				}
+				break
+			}
+			line = line[n:]
+		}
+		if len(rest) == 0 {
+			break
+		}
+		remaining = rest
+	}
+	page.data = data[start:offset]
+	return append(pages, page), true
+}
+
+func render(name string, data []byte) ([]byte, error) {
+	return renderFiles([]sourceFile{{name: name, data: data}}, nil)
+}
+
+func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error) {
+	var pages []sourcePage
+	var contents []bookEntry
+	pageLimit := maxSourcePages
+	rowLimit, widthLimit := maxRows, columns
+	if edition != nil {
+		pageLimit = maxRepositoryPages
+		rowLimit, widthLimit = bookRows, bookColumns
+	}
+	for _, file := range files {
+		filePages, ok := paginate(file.data, pageLimit-len(pages), rowLimit, widthLimit)
+		if !ok {
+			return nil, fmt.Errorf("source exceeds the %d-page limit after wrapping", pageLimit)
+		}
+		// Keep emitting SB1 when a file fits its original layout.
+		if edition == nil && len(filePages) == 1 {
+			page := &filePages[0]
+			allRows := (uint64(1) << len(page.rows)) - 1
+			switch {
+			case page.newlines == allRows>>1:
+				page.legacy = true
+			case page.newlines == allRows && len(page.rows) < maxRows:
+				page.rows = append(page.rows, "")
+				page.legacy = true
+			}
+		}
+		for i := range filePages {
+			filePages[i].title = file.name
+			filePages[i].fileID, filePages[i].part, filePages[i].parts = len(contents)+1, i+1, len(filePages)
+		}
+		if edition != nil {
+			contents = append(contents, bookEntry{file.name, len(pages), len(filePages), sha256.Sum256(file.data)})
+		}
+		pages = append(pages, filePages...)
+	}
 	var pdf gopdf.GoPdf
 	pdf.Start(gopdf.Config{PageSize: gopdf.Rect{W: pageWidth, H: pageHeight}})
 	pdf.AddPage()
@@ -26,81 +114,172 @@ func render(name string, data []byte) ([]byte, error) {
 	if err := pdf.AddTTFFontData("Listing", gomono.TTF); err != nil {
 		return nil, err
 	}
+	if err := pdf.SetFont("Listing", "", 10); err != nil {
+		return nil, err
+	}
+	glyphWidth, err := pdf.MeasureTextWidth("0")
+	if err != nil {
+		return nil, err
+	}
+	if err := pdf.SetFont("Listing", "", 8); err != nil {
+		return nil, err
+	}
+	bookGlyphWidth, err := pdf.MeasureTextWidth("0")
+	if err != nil {
+		return nil, err
+	}
+	bookGrid := func(top int, text string) error {
+		if text == "" {
+			return nil
+		}
+		if err := pdf.SetFont("Listing", "", 8); err != nil {
+			return err
+		}
+		if err := pdf.SetCharSpacing(bookCellPixels/float64(pixelsPerPoint) - bookGlyphWidth); err != nil {
+			return err
+		}
+		pdf.SetXY(bookGridLeft+(bookCellPixels/float64(pixelsPerPoint)-bookGlyphWidth)/2, float64(top+8))
+		return pdf.Text(text)
+	}
 	label := func(x, baseline float64, size int, text string) error {
 		if err := pdf.SetFont("Title", "", size); err != nil {
+			return err
+		}
+		if err := pdf.SetCharSpacing(0); err != nil {
 			return err
 		}
 		pdf.SetXY(x, baseline)
 		return pdf.Text(text)
 	}
 	grid := func(top int, text string) error {
+		if text == "" {
+			return nil
+		}
 		if err := pdf.SetFont("Listing", "", 10); err != nil {
 			return err
 		}
-		for col, c := range text {
-			glyph := string(c)
-			width, err := pdf.MeasureTextWidth(glyph)
-			if err != nil {
-				return err
-			}
-			pdf.SetXY(float64(left+col*cellWidth)+(cellWidth-width)/2, float64(top+11))
-			if err := pdf.Text(glyph); err != nil {
-				return err
-			}
+		// Go Mono glyphs share an advance. Set the gap to keep the same
+		// fixed grid while writing each row as a single PDF text run.
+		if err := pdf.SetCharSpacing(cellWidth - glyphWidth); err != nil {
+			return err
 		}
-		return nil
+		pdf.SetXY(left+(cellWidth-glyphWidth)/2, float64(top+11))
+		return pdf.Text(text)
 	}
-	if err := pdf.SetFont("Title", "", 18); err != nil {
-		return nil, err
+	fitTitle := func(name string) (string, error) {
+		if err := pdf.SetFont("Title", "", 18); err != nil {
+			return "", err
+		}
+		if err := pdf.SetCharSpacing(0); err != nil {
+			return "", err
+		}
+		title := []rune(strings.ToValidUTF8(name, "?"))
+		if len(title) > 256 {
+			title = append(title[:253], '.', '.', '.')
+		}
+		for {
+			width, err := pdf.MeasureTextWidth(string(title))
+			if err != nil {
+				return "", err
+			}
+			if width <= pageWidth-2*left || len(title) < 4 {
+				return string(title), nil
+			}
+			title = append(title[:len(title)-4], '.', '.', '.')
+		}
 	}
-	title := []rune(strings.ToValidUTF8(name, "?"))
-	for {
-		width, err := pdf.MeasureTextWidth(string(title))
+	var title string
+	var frontPages int
+	if edition != nil {
+		frontPages, err = addBookFrontMatter(&pdf, label, *edition, contents, len(pages))
 		if err != nil {
 			return nil, err
 		}
-		if width <= pageWidth-2*left {
-			break
+		pdf.AddPage()
+		if err := label(bookGridLeft, 66, 22, "Scan calibration"); err != nil {
+			return nil, err
 		}
-		title = append(title[:len(title)-4], '.', '.', '.')
-	}
-	for _, l := range []struct {
-		y, size int
-		text    string
-	}{
-		{43, 9, "SOURCEBOUND   /   SOURCE EDITION"},
-		{76, 18, string(title)},
-		{598, 9, "CHARACTER REFERENCE"},
-		{669, 9, "FILE CHECKSUM   /   SHA-256"},
-		{745, 9, "Sourcebound format 1   /   Full-page scan   /   US Letter"},
-	} {
-		if err := label(left, float64(l.y), l.size, l.text); err != nil {
+		if err := bookGrid(bookHeaderTop, "SB3 CALIBRATION"); err != nil {
+			return nil, err
+		}
+		if err := bookGrid(bookBodyTop, alphabet); err != nil {
 			return nil, err
 		}
 	}
-	if err := label(540, 745, 9, "1 / 1"); err != nil {
-		return nil, err
-	}
-	if err := grid(headerTop, fmt.Sprintf("SB1 %d", len(rows))); err != nil {
-		return nil, err
-	}
-	for i, row := range rows {
-		line := encodeLine(row)
-		if len(line) > columns {
-			return nil, fmt.Errorf("row %d needs %d encoded cells; SB1 supports %d", i+1, len(line), columns)
+	for i, page := range pages {
+		if i > 0 || frontPages > 0 {
+			pdf.AddPage()
 		}
-		if err := grid(bodyTop+i*rowHeight, line); err != nil {
+		if frontPages > 0 {
+			pdf.SetXY(left, 36)
+			pdf.SetAnchor(bookAnchor(i))
+		}
+		if i == 0 || page.title != pages[i-1].title {
+			title, err = fitTitle(page.title)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if edition != nil {
+			if err := label(bookGridLeft, 39, 13, title); err != nil {
+				return nil, err
+			}
+			header := fmt.Sprintf("SB3 %d %d %d %d %x", page.fileID, page.part, page.parts, len(page.rows), page.newlines)
+			if err := bookGrid(bookHeaderTop, header); err != nil {
+				return nil, err
+			}
+			for j, row := range page.rows {
+				if err := bookGrid(bookBodyTop+j*bookRowHeight, row); err != nil {
+					return nil, err
+				}
+			}
+			if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages))); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		header := fmt.Sprintf("SB2 %d %x", len(page.rows), page.newlines)
+		format := "2"
+		checksum := "PAGE CHECKSUM   /   SHA-256"
+		if page.legacy {
+			header = fmt.Sprintf("SB1 %d", len(page.rows))
+			format = "1"
+			checksum = "FILE CHECKSUM   /   SHA-256"
+		}
+		for _, l := range []struct {
+			y, size int
+			text    string
+		}{
+			{43, 9, "SOURCEBOUND   /   SOURCE EDITION"},
+			{76, 18, title},
+			{598, 9, "CHARACTER REFERENCE"},
+			{669, 9, checksum},
+			{745, 9, "Sourcebound format " + format + "   /   Full-page scan   /   US Letter"},
+		} {
+			if err := label(left, float64(l.y), l.size, l.text); err != nil {
+				return nil, err
+			}
+		}
+		if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages))); err != nil {
 			return nil, err
 		}
-	}
-	if err := grid(alphabetTop, alphabet[:columns]); err != nil {
-		return nil, err
-	}
-	if err := grid(alphabetTop+rowHeight, alphabet[columns:]); err != nil {
-		return nil, err
-	}
-	if err := grid(digestTop, fmt.Sprintf("%x", sha256.Sum256(data))); err != nil {
-		return nil, err
+		if err := grid(headerTop, header); err != nil {
+			return nil, err
+		}
+		for j, row := range page.rows {
+			if err := grid(bodyTop+j*rowHeight, row); err != nil {
+				return nil, err
+			}
+		}
+		if err := grid(alphabetTop, alphabet[:columns]); err != nil {
+			return nil, err
+		}
+		if err := grid(alphabetTop+rowHeight, alphabet[columns:]); err != nil {
+			return nil, err
+		}
+		if err := grid(digestTop, fmt.Sprintf("%x", sha256.Sum256(page.data))); err != nil {
+			return nil, err
+		}
 	}
 	return pdf.GetBytesPdfReturnErr()
 }

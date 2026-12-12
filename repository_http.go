@@ -1,0 +1,220 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"html/template"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+
+	apiv1 "sourcebound/api/v1"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+)
+
+//go:embed web/repository.html
+var repositoryHTML string
+
+var repositoryTemplate = template.Must(template.New("repository").Funcs(template.FuncMap{
+	"displayTime": func(timestamp string) string {
+		parsed, err := time.Parse(time.RFC3339, timestamp)
+		if err != nil {
+			return timestamp
+		}
+		return humanTimestamp(parsed)
+	},
+}).Parse(repositoryHTML))
+
+func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/repositories/lookup", jobs.lookupHTTP)
+	mux.HandleFunc("POST /v1/repositories", jobs.submitHTTP)
+	mux.HandleFunc("GET /v1/repositories/{id}", jobs.infoHTTP)
+	mux.HandleFunc("GET /repositories/{id}", jobs.pageHTTP)
+	mux.HandleFunc("GET /repositories/{id}/pdf", jobs.downloadHTTP)
+	if jobs.checkout != nil {
+		mux.HandleFunc("POST /repositories/{id}/checkout", jobs.startCheckoutHTTP)
+		mux.HandleFunc("POST /v1/stripe/webhook", jobs.stripeWebhookHTTP)
+	}
+}
+
+func (jobs *repositoryJobs) lookupHTTP(w http.ResponseWriter, r *http.Request) {
+	slug, err := githubRepositorySlug(r.URL.Query().Get("url"))
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	edition, err := resolveRepositoryEdition(ctx, jobs.github, slug)
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	message := &apiv1.RepositoryLookup{RepositoryUrl: "https://github.com/" + slug,
+		Branch: edition.branch, CurrentSha: edition.sha, CommitDate: edition.committed.Format(time.RFC3339)}
+	var id string
+	err = jobs.db.QueryRowContext(ctx, `
+		SELECT id FROM repository_jobs WHERE repository = ? COLLATE NOCASE AND status = 'ready'
+		ORDER BY (commit_sha = ?) DESC, finished_at DESC, rowid DESC LIMIT 1`, slug, edition.sha).Scan(&id)
+	if err == nil {
+		var job repositoryJob
+		job, err = jobs.find(ctx, id)
+		if err == nil {
+			message.Snapshot = job.apiMessage()
+		}
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		writeJobError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeProtoJSON(w, http.StatusOK, message)
+}
+
+func (job repositoryJob) apiMessage() *apiv1.RepositoryJob {
+	message := &apiv1.RepositoryJob{
+		Id:            job.id,
+		RepositoryUrl: "https://github.com/" + job.repository,
+		Status:        job.status,
+		Permalink:     "/repositories/" + job.id,
+		Error:         job.message,
+		CreatedAt:     time.Unix(job.createdAt, 0).UTC().Format(time.RFC3339),
+		SourceFiles:   int32(job.sourceFiles),
+		SkippedFiles:  int32(job.skippedFiles),
+		Branch:        job.branch,
+		CommitSha:     job.commitSHA,
+		CommitDate:    job.commitDate,
+		Edition:       job.options.Mode,
+		OmittedFiles:  job.omitted,
+	}
+	if job.finishedAt.Valid {
+		message.FinishedAt = time.Unix(job.finishedAt.Int64, 0).UTC().Format(time.RFC3339)
+	}
+	if job.status == "ready" {
+		message.PdfUrl = message.Permalink + "/pdf"
+	}
+	return message
+}
+
+func (jobs *repositoryJobs) submitHTTP(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	var decode func([]byte, proto.Message) error
+	switch mediaType {
+	case "application/json":
+		decode = protojson.Unmarshal
+	case "application/proto", "application/protobuf":
+		decode = proto.Unmarshal
+	default:
+		writeAPIError(w, http.StatusUnsupportedMediaType, "expected JSON or Protobuf repository submission")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMetadataBytes))
+	var limit *http.MaxBytesError
+	if errors.As(err, &limit) {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, "repository submission exceeds 4 KiB")
+		return
+	}
+	var submission apiv1.SubmitRepository
+	if err != nil || decode(data, &submission) != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid repository submission")
+		return
+	}
+	slug, err := githubRepositorySlug(submission.GetRepositoryUrl())
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	edition := repositoryEdition{repository: slug}
+	if expected := submission.GetExpectedSha(); expected != "" {
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		edition, err = resolveRepositoryEdition(ctx, jobs.github, slug)
+		if err != nil {
+			writeAPIError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if edition.sha != expected {
+			writeAPIError(w, http.StatusConflict, "The GitHub SHA changed. Look up the repository again before taking a snapshot.")
+			return
+		}
+	}
+	options := editionOptions{Mode: submission.GetEdition(), Include: submission.GetIncludePaths(), Exclude: submission.GetExcludePaths()}
+	if err := options.validate(); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	job, err := jobs.create(r.Context(), edition, options)
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	message := job.apiMessage()
+	w.Header().Set("Location", message.GetPermalink())
+	writeProtoJSON(w, http.StatusAccepted, message)
+}
+
+func (jobs *repositoryJobs) infoHTTP(w http.ResponseWriter, r *http.Request) {
+	job, err := jobs.find(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeProtoJSON(w, http.StatusOK, job.apiMessage())
+}
+
+func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
+	job, err := jobs.find(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	var checkoutPrice, checkoutNotice string
+	if jobs.checkout != nil && job.status == "ready" {
+		checkoutPrice = jobs.checkout.displayPrice()
+		switch r.URL.Query().Get("checkout") {
+		case "returned":
+			checkoutNotice = "You returned from test checkout. Stripe confirms payment separately."
+		case "cancelled":
+			checkoutNotice = "Checkout cancelled."
+		}
+	}
+	data := struct {
+		*apiv1.RepositoryJob
+		Repository     string
+		CheckoutPrice  string
+		CheckoutNotice string
+	}{job.apiMessage(), job.repository, checkoutPrice, checkoutNotice}
+	if err := repositoryTemplate.Execute(w, data); err != nil {
+		log.Printf("render repository page: %v", err)
+	}
+}
+
+func (jobs *repositoryJobs) downloadHTTP(w http.ResponseWriter, r *http.Request) {
+	repository, pdf, err := jobs.pdf(r.Context(), r.PathValue("id"))
+	if err != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJobError(w, err)
+		return
+	}
+	owner, name, _ := strings.Cut(repository, "/")
+	writeFileResponse(w, "application/pdf", owner+"-"+name+".pdf", pdf)
+}
+
+func writeJobError(w http.ResponseWriter, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		writeAPIError(w, http.StatusNotFound, "repository job or finished PDF not found")
+		return
+	}
+	log.Printf("repository database: %v", err)
+	writeAPIError(w, http.StatusInternalServerError, "could not access the repository job database")
+}

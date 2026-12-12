@@ -104,10 +104,8 @@ func TestRoundTripAndDamage(t *testing.T) {
 }
 
 func TestPageLimitsAndExistingOutput(t *testing.T) {
-	for _, data := range []string{strings.Repeat("x", columns+1), strings.Repeat("\n", maxRows)} {
-		if _, err := render("example", []byte(data)); err == nil {
-			t.Fatal("oversize input accepted")
-		}
+	if _, err := render("example", bytes.Repeat([]byte{'\n'}, maxRows*maxSourcePages+1)); err == nil {
+		t.Fatal("accepted more than the maximum number of pages")
 	}
 	path := filepath.Join(t.TempDir(), "existing")
 	if err := saveNew(path, []byte("original")); err != nil {

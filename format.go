@@ -9,19 +9,50 @@ import (
 
 // SB1 coordinates are US Letter PDF points measured from the top left.
 const (
-	pageWidth   = 612
-	pageHeight  = 792
-	left        = 50
-	cellWidth   = 8
-	rowHeight   = 16
-	columns     = 64
-	maxRows     = 26
-	headerTop   = 102
-	bodyTop     = 136
-	alphabetTop = 608
-	digestTop   = 678
-	alphabet    = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+	pageWidth      = 612
+	pageHeight     = 792
+	left           = 50
+	cellWidth      = 8
+	rowHeight      = 16
+	columns        = 64
+	maxRows        = 26
+	maxSourcePages = 512
+	maxSourceBytes = maxSourcePages * maxRows * (columns + 1)
+	headerTop      = 102
+	bodyTop        = 136
+	alphabetTop    = 608
+	digestTop      = 678
+	alphabet       = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 )
+
+// textRowLength finds the longest prefix that fits, including the extra
+// cell needed for each space that would land at the end of the row.
+func textRowLength(line []byte, widthLimit int) int {
+	width, spaces, end := 0, 0, 0
+	for i, c := range line {
+		switch {
+		case c == ' ':
+			width++
+			spaces++
+		case c == '\t' || c == '\r' || c == '\\':
+			width += 2
+			spaces = 0
+		case c > ' ' && c <= '~':
+			width++
+			spaces = 0
+		default:
+			width += 4
+			spaces = 0
+		}
+		if width > widthLimit {
+			break
+		}
+		if width+spaces <= widthLimit {
+			end = i + 1
+		}
+	}
+	return end
+}
 
 func encodeLine(line []byte) string {
 	visible := bytes.TrimRight(line, " ")
