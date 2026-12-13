@@ -34,7 +34,7 @@ type historyPrint struct {
 }
 
 func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, error) {
-	rows, err := jobs.store.list(ctx, "snapshot")
+	rows, err := jobs.store.listRepository(ctx, slug)
 	if err != nil {
 		return nil, err
 	}

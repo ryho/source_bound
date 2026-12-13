@@ -33,9 +33,12 @@ var repositoryTemplate = template.Must(template.New("repository").Funcs(template
 
 func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/repositories/lookup", jobs.lookupHTTP)
+	mux.HandleFunc("GET /v1/repositories/about", jobs.repositoryAboutHTTP)
 	mux.HandleFunc("GET /v1/prints", jobs.repositoryHistoryDataHTTP)
 	mux.HandleFunc("POST /v1/repositories", jobs.submitHTTP)
 	mux.HandleFunc("GET /v1/repositories/{id}", jobs.infoHTTP)
+	mux.HandleFunc("GET /v1/repositories/{id}/view", jobs.snapshotViewHTTP)
+	mux.HandleFunc("GET /v1/orders/{id}", jobs.orderViewHTTP)
 	mux.HandleFunc("GET /repositories", repositoryHistoryRedirectHTTP)
 	mux.HandleFunc("GET /prints/{owner}/{name}", jobs.repositoryHistoryHTTP)
 	mux.HandleFunc("GET /repositories/{id}", jobs.pageHTTP)
@@ -72,7 +75,7 @@ func (jobs *repositoryJobs) lookupHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	message := &apiv1.RepositoryLookup{RepositoryUrl: "https://github.com/" + slug,
 		Branch: edition.branch, CurrentSha: edition.sha, CommitDate: edition.committed.Format(time.RFC3339)}
-	rows, err := jobs.store.list(ctx, "snapshot")
+	rows, err := jobs.store.listRepository(ctx, slug)
 	if err != nil {
 		writeJobError(w, err)
 		return
@@ -255,6 +258,9 @@ func (jobs *repositoryJobs) downloadHTTP(w http.ResponseWriter, r *http.Request)
 	if !jobs.allowDistributionHTTP(w, r) {
 		return
 	}
+	if jobs.redirectArtifact(w, r, 1, "download", true) {
+		return
+	}
 	repository, pdf, err := jobs.pdf(r.Context(), r.PathValue("id"))
 	if err != nil {
 		w.Header().Set("Cache-Control", "no-store")
@@ -272,6 +278,9 @@ func (jobs *repositoryJobs) downloadVolumeHTTP(w http.ResponseWriter, r *http.Re
 	number, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || number < 1 {
 		writeJobError(w, errNotFound)
+		return
+	}
+	if jobs.redirectArtifact(w, r, number, "download", false) {
 		return
 	}
 	repository, pdf, err := jobs.volumePDF(r.Context(), r.PathValue("id"), number)

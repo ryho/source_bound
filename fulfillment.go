@@ -46,30 +46,21 @@ type fulfillmentClaim struct {
 }
 
 func (jobs *repositoryJobs) claimFulfillment(ctx context.Context) (fulfillmentClaim, error) {
-	rows, err := jobs.store.list(ctx, "order")
+	rows, err := jobs.store.listWork(ctx, "fulfill")
 	if err != nil {
 		return fulfillmentClaim{}, err
 	}
-	c := jobs.checkout.lulu
-	for _, candidate := range rows {
-		var claim fulfillmentClaim
-		err := jobs.store.update(ctx, "order", candidate.ID, func(r *storedRecord) error {
-			if r.LuluStatus == "submitting" && r.ClaimUntil <= time.Now().Unix() {
-				r.LuluStatus = "needs_review"
-				return nil
-			}
-			if r.LuluStatus != "awaiting_payment" || r.Paid == 0 || !r.Address.complete() || (c.snapshot != "" && r.Snapshot != c.snapshot) || (c.generatedFiles() && r.Package != c.packageID) {
-				return errConflict
-			}
-			r.LuluStatus = "submitting"
-			r.ClaimUntil = time.Now().Add(fulfillmentLease).Unix()
-			b, e := json.Marshal(r.Address)
-			claim = fulfillmentClaim{r.ID, r.Snapshot, string(b)}
-			return e
-		})
-		if errors.Is(err, errConflict) {
-			continue
+	submitting, e := jobs.store.listWork(ctx, "submitting")
+	if e != nil {
+		return fulfillmentClaim{}, e
+	}
+	for _, r := range submitting {
+		if r.ClaimUntil <= time.Now().Unix() {
+			rows = append(rows, r)
 		}
+	}
+	for _, candidate := range rows {
+		claim, err := jobs.claimOrder(ctx, candidate.ID)
 		if err != nil {
 			return claim, err
 		}
@@ -84,10 +75,13 @@ func (jobs *repositoryJobs) fulfillNext(ctx context.Context) error {
 	if err != nil || claim.orderID == "" {
 		return err
 	}
+	return jobs.fulfillClaim(ctx, claim)
+}
+func (jobs *repositoryJobs) fulfillClaim(ctx context.Context, claim fulfillmentClaim) error {
 	work, cancel := context.WithTimeout(ctx, fulfillmentTimeout)
 	defer cancel()
 	var address luluAddress
-	err = json.Unmarshal([]byte(claim.address), &address)
+	err := json.Unmarshal([]byte(claim.address), &address)
 	if jobs.enforceLicense && err == nil {
 		var job repositoryJob
 		job, err = jobs.find(work, claim.snapshot)
@@ -205,9 +199,13 @@ func (c *luluConfig) lookupJob(ctx context.Context, orderID string, id int64) (l
 }
 
 func (jobs *repositoryJobs) refreshNextLuluJob(ctx context.Context) error {
-	rows, err := jobs.store.list(ctx, "order")
+	_, err := jobs.refreshLuluOnce(ctx)
+	return err
+}
+func (jobs *repositoryJobs) refreshLuluOnce(ctx context.Context) (bool, error) {
+	rows, err := jobs.store.listWork(ctx, "poll")
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, candidate := range rows {
 		var claimed storedRecord
@@ -223,13 +221,39 @@ func (jobs *repositoryJobs) refreshNextLuluJob(ctx context.Context) error {
 			continue
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		job, err := jobs.checkout.lulu.lookupJob(ctx, claimed.ID, claimed.LuluID)
 		if err != nil {
-			return fmt.Errorf("order %s: %w", claimed.ID, err)
+			return false, fmt.Errorf("order %s: %w", claimed.ID, err)
 		}
-		return jobs.saveLuluJob(ctx, claimed.ID, job.ID, job.Status.Name)
+		return true, jobs.saveLuluJob(ctx, claimed.ID, job.ID, job.Status.Name)
 	}
-	return nil
+	return false, nil
+}
+
+func (jobs *repositoryJobs) claimOrder(ctx context.Context, id string) (fulfillmentClaim, error) {
+	c := jobs.checkout.lulu
+	var claim fulfillmentClaim
+	err := jobs.store.update(ctx, "order", id, func(r *storedRecord) error {
+		if r.LuluStatus == "submitting" && r.ClaimUntil <= time.Now().Unix() {
+			r.LuluStatus = "needs_review"
+			return nil
+		}
+		if r.LuluStatus != "awaiting_payment" || r.Paid == 0 || !r.Address.complete() || (c.snapshot != "" && r.Snapshot != c.snapshot) || (c.generatedFiles() && r.Package != c.packageID) {
+			return errConflict
+		}
+		r.LuluStatus = "submitting"
+		r.ClaimUntil = time.Now().Add(fulfillmentLease).Unix()
+		b, e := json.Marshal(r.Address)
+		claim = fulfillmentClaim{r.ID, r.Snapshot, string(b)}
+		return e
+	})
+	if errors.Is(err, errConflict) {
+		return fulfillmentClaim{}, nil
+	}
+	if err != nil {
+		return claim, err
+	}
+	return claim, nil
 }

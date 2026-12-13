@@ -30,6 +30,9 @@ func saveNew(path string, data []byte) error {
 }
 
 func run(args []string) error {
+	if len(args) == 1 && args[0] == "lambda" {
+		return serveLambda()
+	}
 	if len(args) > 0 && args[0] == "recover-book" {
 		if len(args) < 5 {
 			return errors.New(usage)
@@ -87,6 +90,13 @@ func run(args []string) error {
 }
 
 func main() {
+	if os.Getenv("AWS_LAMBDA_RUNTIME_API") != "" {
+		if err := serveLambda(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "-h" || os.Args[1] == "--help") {
 		fmt.Println(usage)
 		return

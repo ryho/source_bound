@@ -32,6 +32,7 @@
     <nav><a href="/">Sourcebound</a></nav>
     <article>
       <h1>{{.Repository}}</h1>
+      <p id="repository-description" hidden></p>
       <a href="{{.RepositoryURL}}">View on GitHub</a>
     </article>
     <section>
@@ -46,11 +47,11 @@
           {{end}}
         </ol>
       {{else}}
-        <p>No print runs yet.</p>
+        <p>No PDFs have been generated yet. Create your first edition below.</p>
       {{end}}
     </section>
     <section>
-      <h2>Start a print run</h2>
+      <h2>Generate PDFs</h2>
       <form id="snapshot-form" data-repository-url="{{.RepositoryURL}}">
         <p id="current-commit" class="meta" role="status"></p>
         <label for="edition">Edition</label>
@@ -66,7 +67,7 @@
           <label for="exclude-paths">Always exclude</label>
           <textarea id="exclude-paths" rows="2"></textarea>
         </details>
-        <button type="submit">Take snapshot</button>
+        <button type="submit">Generate PDFs</button>
         <p id="snapshot-status" role="status"></p>
       </form>
     </section>
@@ -78,6 +79,16 @@
     const currentCommit = document.querySelector("#current-commit");
     const repositoryUrl = form.dataset.repositoryUrl;
     const button = form.querySelector("button");
+
+    fetch("/v1/repositories/about?" + new URLSearchParams({url: repositoryUrl}))
+      .then(readJSON)
+      .then(metadata => {
+        if (!metadata.description) return;
+        const description = document.querySelector("#repository-description");
+        description.textContent = metadata.description;
+        description.hidden = false;
+      })
+      .catch(() => {});
 
     async function readJSON(response) {
       const data = await response.json().catch(() => null);

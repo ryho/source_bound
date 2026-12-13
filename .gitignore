@@ -2,3 +2,5 @@
 /sourcebound.db-shm
 /sourcebound.db-wal
 /.sourcebound/
+/.build/
+/.aws-sam/

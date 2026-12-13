@@ -93,6 +93,8 @@ Resources:
         - {AttributeName: pk, AttributeType: S}
         - {AttributeName: kind, AttributeType: S}
         - {AttributeName: created, AttributeType: N}
+        - {AttributeName: repoKey, AttributeType: S}
+        - {AttributeName: work, AttributeType: S}
       KeySchema:
         - {AttributeName: pk, KeyType: HASH}
       GlobalSecondaryIndexes:
@@ -100,6 +102,12 @@ Resources:
           KeySchema:
             - {AttributeName: kind, KeyType: HASH}
             - {AttributeName: created, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+        - IndexName: by-repoKey
+          KeySchema: [{AttributeName: repoKey, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
+          Projection: {ProjectionType: ALL}
+        - IndexName: by-work
+          KeySchema: [{AttributeName: work, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
           Projection: {ProjectionType: ALL}
       PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
       SSESpecification: {SSEEnabled: true}

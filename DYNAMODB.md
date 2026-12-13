@@ -45,11 +45,13 @@ fulfillment transitions are published atomically in the order item. PDFs live
 outside DynamoDB. Local Lulu fulfillment needs a public HTTPS artifact origin;
 AWS uses presigned S3 URLs.
 
-The initial index queries enumerate snapshot/order metadata with pagination and
-filter in application code. This suits a small catalog, but query cost grows
-with history. Repository and queue-specific indexes should precede large-scale
-traffic. The current server still runs polling workers while it is running;
-Lambda and on-demand worker deployment is a separate change.
+Repository history uses the by-repoKey index. Pending and active work uses the
+sparse by-work index, so normal requests and worker checks no longer enumerate
+all stored snapshots or orders. Admin lists still use by-kind. DynamoDB Local
+automatically adds and backfills the new indexes when upgrading an older local
+table. The standalone server runs local workers for development. The new
+[serverless deployment](deploy/aws/SERVERLESS.md) uses Lambda and DynamoDB Streams
+with no continuously running application server.
 
 ## Verification
 

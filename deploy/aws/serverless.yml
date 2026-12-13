@@ -1,0 +1,284 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SourceBound on-demand API and workers with no ECS service, ALB, RDS or NAT gateway.
+Parameters:
+  PublicURL:
+    Type: String
+    Default: https://example.invalid
+    Description: Set to the CloudFront URL after initial deployment, before enabling payments.
+  StripeSecretKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+  StripeWebhookSecret:
+    Type: String
+    NoEcho: true
+    Default: ''
+  LuluClientKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+  LuluClientSecret:
+    Type: String
+    NoEcho: true
+    Default: ''
+  AdminPassword:
+    Type: String
+    NoEcho: true
+    Default: ''
+Globals:
+  Function:
+    Runtime: provided.al2023
+    Handler: bootstrap
+    CodeUri: ../../.build/lambda/
+    Architectures: [arm64]
+    MemorySize: 512
+    Timeout: 30
+    Environment:
+      Variables:
+        SOURCEBOUND_DYNAMODB_TABLE: !Ref Database
+        SOURCEBOUND_S3_BUCKET: !Ref Artifacts
+        SOURCEBOUND_PUBLIC_URL: !Ref PublicURL
+        GO_API_HOST: !Ref PublicURL
+        SOURCEBOUND_CORS_ORIGINS: !Ref PublicURL
+        SOURCEBOUND_ENFORCE_LICENSE: 'true'
+        SOURCEBOUND_PRINT_PRICE_CENTS: '2450'
+        SOURCEBOUND_PRINT_TAX_CODE: txcd_35010000
+        STRIPE_SECRET_KEY: !Ref StripeSecretKey
+        STRIPE_WEBHOOK_SECRET: !Ref StripeWebhookSecret
+        LULU_CLIENT_KEY: !Ref LuluClientKey
+        LULU_CLIENT_SECRET: !Ref LuluClientSecret
+        SOURCEBOUND_ADMIN_PASSWORD: !Ref AdminPassword
+Resources:
+  Database:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      StreamSpecification: {StreamViewType: NEW_IMAGE}
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: kind, AttributeType: S}
+        - {AttributeName: created, AttributeType: N}
+        - {AttributeName: repoKey, AttributeType: S}
+        - {AttributeName: work, AttributeType: S}
+      KeySchema: [{AttributeName: pk, KeyType: HASH}]
+      GlobalSecondaryIndexes:
+        - IndexName: by-kind
+          KeySchema: [{AttributeName: kind, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
+          Projection: {ProjectionType: ALL}
+        - IndexName: by-repoKey
+          KeySchema: [{AttributeName: repoKey, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
+          Projection: {ProjectionType: ALL}
+        - IndexName: by-work
+          KeySchema: [{AttributeName: work, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
+          Projection: {ProjectionType: ALL}
+  Artifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+  WorkerFailures:
+    Type: AWS::SQS::Queue
+    Properties: {MessageRetentionPeriod: 1209600, SqsManagedSseEnabled: true}
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Database}
+        - S3CrudPolicy: {BucketName: !Ref Artifacts}
+      Events:
+        Root: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /, Method: ANY}}
+        Routes: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: '/{proxy+}', Method: ANY}}
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${ApiFunction}', RetentionInDays: 7}
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      MemorySize: 2048
+      Timeout: 120
+      ReservedConcurrentExecutions: 2
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Database}
+        - S3CrudPolicy: {BucketName: !Ref Artifacts}
+        - DynamoDBStreamReadPolicy: {TableName: !Ref Database, StreamName: '*'}
+        - SQSSendMessagePolicy: {QueueName: !GetAtt WorkerFailures.QueueName}
+      Events:
+        Changes:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt Database.StreamArn
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 1
+            MaximumRetryAttempts: 100
+            MaximumRecordAgeInSeconds: 86400
+            DestinationConfig:
+              OnFailure: {Type: SQS, Destination: !GetAtt WorkerFailures.Arn}
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName":["INSERT","MODIFY"],"dynamodb":{"NewImage":{"work":{"S":["render","fulfill"]}}}}'
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${WorkerFunction}', RetentionInDays: 7}
+  FailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Failed worker events require inspection in the failure queue.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt WorkerFailures.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  RefreshFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Database}
+        - S3CrudPolicy: {BucketName: !Ref Artifacts}
+      Timeout: 120
+      ReservedConcurrentExecutions: 1
+      Events:
+        Refresh: {Type: Schedule, Properties: {Schedule: 'rate(30 minutes)', Enabled: true}}
+  RefreshLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${RefreshFunction}', RetentionInDays: 7}
+  Website:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  WebsiteAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-website'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  ApiCache:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub '${AWS::StackName}-api-no-cache'
+        DefaultTTL: 0
+        MinTTL: 0
+        MaxTTL: 0
+        ParametersInCacheKeyAndForwardedToOrigin:
+          CookiesConfig: {CookieBehavior: none}
+          HeadersConfig: {HeaderBehavior: none}
+          QueryStringsConfig: {QueryStringBehavior: none}
+          EnableAcceptEncodingGzip: false
+  ApiForwarding:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: !Sub '${AWS::StackName}-api-forwarding'
+        CookiesConfig: {CookieBehavior: all}
+        QueryStringsConfig: {QueryStringBehavior: all}
+        HeadersConfig: {HeaderBehavior: allExcept, Headers: [Host]}
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: website
+            DomainName: !GetAtt Website.RegionalDomainName
+            OriginAccessControlId: !Ref WebsiteAccess
+            S3OriginConfig: {OriginAccessIdentity: ''}
+          - Id: api
+            DomainName: !Sub '${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+            CustomOriginConfig: {OriginProtocolPolicy: https-only}
+        DefaultCacheBehavior:
+          TargetOriginId: website
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        CacheBehaviors:
+          -
+            PathPattern: /v1/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: !Ref ApiCache
+            OriginRequestPolicyId: !Ref ApiForwarding
+          - PathPattern: '/repositories*'
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: !Ref ApiCache
+            OriginRequestPolicyId: !Ref ApiForwarding
+          - PathPattern: '/prints/*'
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: !Ref ApiCache
+            OriginRequestPolicyId: !Ref ApiForwarding
+          - PathPattern: '/orders/*'
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: !Ref ApiCache
+            OriginRequestPolicyId: !Ref ApiForwarding
+          - PathPattern: '/admin/*'
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: !Ref ApiCache
+            OriginRequestPolicyId: !Ref ApiForwarding
+          - PathPattern: '/healthz'
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachedMethods: [GET, HEAD]
+            CachePolicyId: !Ref ApiCache
+            OriginRequestPolicyId: !Ref ApiForwarding
+  WebsitePolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Website
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub '${Website.Arn}/*'
+            Condition: {StringEquals: {'AWS:SourceArn': !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}'}}
+Outputs:
+  SiteURL: {Value: !Sub 'https://${Distribution.DomainName}'}
+  ApiURL: {Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'}
+  WebsiteBucket: {Value: !Ref Website}
+  ArtifactBucket: {Value: !Ref Artifacts}
+  DatabaseTable: {Value: !Ref Database}
+  FailureQueue: {Value: !Ref WorkerFailures}

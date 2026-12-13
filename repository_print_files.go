@@ -41,6 +41,13 @@ func (jobs *repositoryJobs) servePrintFile(w http.ResponseWriter, r *http.Reques
 		writeJobError(w, errNotFound)
 		return
 	}
+	name := "interior"
+	if file == "cover.pdf" {
+		name = "cover"
+	}
+	if jobs.redirectArtifact(w, r, number, name, false) {
+		return
+	}
 	_, data, err := jobs.repositoryPrintFile(r.Context(), r.PathValue("id"), number, file == "cover.pdf")
 	if err != nil {
 		writeJobError(w, err)

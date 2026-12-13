@@ -64,6 +64,14 @@ func (store *s3Artifacts) downloadURL(ctx context.Context, key string) (string, 
 	return request.URL, nil
 }
 
+func (store *s3Artifacts) publicDownloadURL(ctx context.Context, key string) (string, error) {
+	request, err := store.signer.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(store.bucket), Key: aws.String(key)}, s3.WithPresignExpires(15*time.Minute))
+	if err != nil {
+		return "", err
+	}
+	return request.URL, nil
+}
+
 func artifactKey(prefix string, number int, name string) string {
 	return fmt.Sprintf("%s/volume-%d/%s.pdf", prefix, number, name)
 }

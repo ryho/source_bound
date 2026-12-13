@@ -82,6 +82,9 @@ func openDynamo(ctx context.Context) (*dynamoStore, error) {
 		if err = dynamodb.NewTableExistsWaiter(client).Wait(ctx, &dynamodb.DescribeTableInput{TableName: &table}, 20*time.Second); err != nil {
 			return nil, err
 		}
+		if err = s.ensureLocalIndexes(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -123,6 +126,12 @@ func (s *dynamoStore) put(ctx context.Context, r *storedRecord) error {
 	item["created"] = &types.AttributeValueMemberN{Value: fmt.Sprint(r.Created)}
 	item["data"] = &types.AttributeValueMemberS{Value: string(data)}
 	item["version"] = &types.AttributeValueMemberN{Value: fmt.Sprint(r.Version + 1)}
+	if r.Kind == "snapshot" {
+		item["repoKey"] = &types.AttributeValueMemberS{Value: strings.ToLower(r.Repository)}
+	}
+	if work := recordWork(*r); work != "" {
+		item["work"] = &types.AttributeValueMemberS{Value: work}
+	}
 	input := &dynamodb.PutItemInput{TableName: &s.table, Item: item, ConditionExpression: aws.String("attribute_not_exists(pk)")}
 	if r.Version > 0 {
 		input.ConditionExpression = aws.String("version = :v")

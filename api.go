@@ -3,11 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"errors"
 	"fmt"
 	"image"
 	"io"
+	"io/fs"
 	"mime"
 	"mime/multipart"
 	"net"
@@ -34,42 +35,15 @@ const (
 //go:embed web/index.html
 var indexHTML []byte
 
+//go:embed site/*
+var siteFiles embed.FS
+
 func serve(address string) error {
 	startup, cancelStartup := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancelStartup()
-	var jobs *repositoryJobs
-	var err error
-	db, openErr := openDynamo(startup)
-	err = openErr
-	jobs = &repositoryJobs{store: db, github: githubArchiveClient()}
+	jobs, err := openApplication(startup)
 	if err != nil {
 		return err
-	}
-
-	if bucket := os.Getenv("SOURCEBOUND_S3_BUCKET"); bucket != "" {
-		jobs.artifacts, err = openS3Artifacts(startup, bucket)
-		if err != nil {
-			return err
-		}
-	}
-	if jobs.artifacts == nil {
-		dir := os.Getenv("SOURCEBOUND_ARTIFACT_DIR")
-		if dir == "" {
-			dir = ".sourcebound/artifacts"
-		}
-		if os.Getenv("SOURCEBOUND_DYNAMODB_ENDPOINT") == "" {
-			return errors.New("AWS DynamoDB requires SOURCEBOUND_S3_BUCKET")
-		}
-		jobs.artifacts = &localArtifacts{dir: dir}
-	}
-	jobs.checkout, err = loadCheckout()
-	if err != nil {
-		return err
-	}
-	jobs.enforceLicense = os.Getenv("SOURCEBOUND_ENFORCE_LICENSE") == "true"
-	jobs.adminPassword = os.Getenv("SOURCEBOUND_ADMIN_PASSWORD")
-	if jobs.adminPassword != "" && !adminPasswordValid(jobs.adminPassword) {
-		return errors.New("SOURCEBOUND_ADMIN_PASSWORD must have at least 20 characters")
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -125,6 +99,8 @@ func serve(address string) error {
 
 func apiHandler(jobs *repositoryJobs) http.Handler {
 	mux := http.NewServeMux()
+	frontend, _ := fs.Sub(siteFiles, "site")
+	mux.Handle("GET /site/", http.StripPrefix("/site/", http.FileServer(http.FS(frontend))))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(indexHTML)
@@ -320,4 +296,43 @@ func writeFileResponse(w http.ResponseWriter, mediaType, filename string, data [
 	w.Header().Set("Content-Type", mediaType)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	_, _ = w.Write(data)
+}
+
+func openApplication(ctx context.Context) (*repositoryJobs, error) {
+	var jobs *repositoryJobs
+	var err error
+	db, openErr := openDynamo(ctx)
+	err = openErr
+	jobs = &repositoryJobs{store: db, github: githubArchiveClient()}
+	if err != nil {
+		return nil, err
+	}
+
+	if bucket := os.Getenv("SOURCEBOUND_S3_BUCKET"); bucket != "" {
+		jobs.artifacts, err = openS3Artifacts(ctx, bucket)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if jobs.artifacts == nil {
+		dir := os.Getenv("SOURCEBOUND_ARTIFACT_DIR")
+		if dir == "" {
+			dir = ".sourcebound/artifacts"
+		}
+		if os.Getenv("SOURCEBOUND_DYNAMODB_ENDPOINT") == "" {
+			return nil, errors.New("AWS DynamoDB requires SOURCEBOUND_S3_BUCKET")
+		}
+		jobs.artifacts = &localArtifacts{dir: dir}
+	}
+	jobs.checkout, err = loadCheckout()
+	if err != nil {
+		return nil, err
+	}
+	jobs.enforceLicense = os.Getenv("SOURCEBOUND_ENFORCE_LICENSE") == "true"
+	jobs.adminPassword = os.Getenv("SOURCEBOUND_ADMIN_PASSWORD")
+	if jobs.adminPassword != "" && !adminPasswordValid(jobs.adminPassword) {
+		return nil, errors.New("SOURCEBOUND_ADMIN_PASSWORD must have at least 20 characters")
+	}
+
+	return jobs, nil
 }

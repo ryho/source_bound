@@ -87,30 +87,25 @@ func (jobs *repositoryJobs) volumePDF(ctx context.Context, id string, n int) (st
 	return r.Repository, b, err
 }
 func (jobs *repositoryJobs) claim(ctx context.Context) (repositoryClaim, error) {
-	rows, err := jobs.store.list(ctx, "snapshot")
+	rows, err := jobs.store.listWork(ctx, "render")
 	if err != nil {
 		return repositoryClaim{}, err
 	}
+	running, e := jobs.store.listWork(ctx, "running")
+	if e != nil {
+		return repositoryClaim{}, e
+	}
+	for _, r := range running {
+		if r.Lease <= time.Now().Unix() {
+			rows = append(rows, r)
+		}
+	}
 	for _, candidate := range rows {
-		var claimed storedRecord
-		err = jobs.store.update(ctx, "snapshot", candidate.ID, func(r *storedRecord) error {
-			if r.Status != "queued" && (r.Status != "running" || r.Lease > time.Now().Unix()) {
-				return errConflict
-			}
-			r.Status = "running"
-			r.Attempt++
-			r.Lease = time.Now().Add(repositoryLease).Unix()
-			claimed = *r
-			return nil
-		})
+		claim, err := jobs.claimSnapshot(ctx, candidate.ID)
 		if errors.Is(err, errConflict) {
 			continue
 		}
-		if err != nil {
-			return repositoryClaim{}, err
-		}
-		b, _ := json.Marshal(claimed.Options)
-		return repositoryClaim{id: claimed.ID, repository: claimed.Repository, attempt: claimed.Attempt, branch: claimed.Branch, sha: claimed.SHA, date: claimed.CommitDate, optionsJSON: string(b)}, nil
+		return claim, err
 	}
 	return repositoryClaim{}, errNotFound
 }
@@ -237,4 +232,23 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 		}
 		return nil
 	})
+}
+
+func (jobs *repositoryJobs) claimSnapshot(ctx context.Context, id string) (repositoryClaim, error) {
+	var claimed storedRecord
+	err := jobs.store.update(ctx, "snapshot", id, func(r *storedRecord) error {
+		if r.Status != "queued" && (r.Status != "running" || r.Lease > time.Now().Unix()) {
+			return errConflict
+		}
+		r.Status = "running"
+		r.Attempt++
+		r.Lease = time.Now().Add(repositoryLease).Unix()
+		claimed = *r
+		return nil
+	})
+	if err != nil {
+		return repositoryClaim{}, err
+	}
+	b, _ := json.Marshal(claimed.Options)
+	return repositoryClaim{id: claimed.ID, repository: claimed.Repository, attempt: claimed.Attempt, branch: claimed.Branch, sha: claimed.SHA, date: claimed.CommitDate, optionsJSON: string(b)}, nil
 }

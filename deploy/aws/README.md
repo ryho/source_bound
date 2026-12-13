@@ -1,5 +1,9 @@
 # AWS sandbox staging
 
+For the low-traffic deployment, use [SERVERLESS.md](SERVERLESS.md) and
+`serverless.yml`. The older Fargate configuration below has continuously running
+compute and a load balancer.
+
 SourceBound runs the same Go HTTP server and background worker on your laptop
 or in ECS. The staging stack keeps PDFs in a private S3 bucket and jobs and
 orders in DynamoDB on-demand. Stripe and Lulu remain in sandbox

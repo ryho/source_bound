@@ -205,8 +205,7 @@
         const response = await fetch("/v1/repositories/lookup?" + new URLSearchParams({url}));
         const data = await response.json();
         if (!response.ok) throw new Error(data.message || "Repository lookup failed.");
-        if (data.snapshot?.permalink) window.location.assign(data.snapshot.permalink + "?view=1");
-        else window.location.assign("/?repository=" + encodeURIComponent(url));
+        window.location.assign("/repositories?" + new URLSearchParams({url: data.repositoryUrl || url}));
       } catch (error) {
         repositoryStatus.textContent = error.message;
       } finally { button.disabled = false; }
@@ -233,28 +232,7 @@
       }).catch(error => { document.querySelector("header p").textContent = error.message || "Could not load snapshot."; });
     }
     if (repositoryParam) {
-      const repositoryForm = document.querySelector("#repository-form");
-      const title = document.querySelector("header p");
-      document.querySelector(".repository-form h2").textContent = "Repository print history";
-      repositoryForm.hidden = true;
-      document.querySelector(".forms").hidden = true;
-      fetch("/v1/prints?" + new URLSearchParams({repository: repositoryParam}))
-        .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.message); return data; })
-        .then(data => {
-          title.textContent = data.repository + " · print history";
-          const list = document.createElement("section");
-          list.innerHTML = "<h2>Print runs</h2>";
-          const items = document.createElement("ol");
-          for (const run of data.prints || []) {
-            const li = document.createElement("li");
-            const a = document.createElement("a"); a.href = run.url; a.textContent = `${run.edition} edition · ${run.status}`;
-            li.append(a); items.append(li);
-          }
-          if (!(data.prints || []).length) list.append(document.createTextNode("No print runs yet."));
-          else list.append(items);
-          document.querySelector("main").append(list);
-        })
-        .catch(error => { title.textContent = error.message || "Could not load print history."; });
+      window.location.replace("/repositories?" + new URLSearchParams({url: repositoryParam}));
     }
 
     async function responseError(response) {
