@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"database/sql"
+
 	_ "embed"
 	"errors"
 	"fmt"
@@ -23,19 +23,17 @@ import (
 
 //go:embed web/repository.html
 var repositoryHTML string
-
-var repositoryTemplate = template.Must(template.New("repository").Funcs(template.FuncMap{
-	"displayTime": func(timestamp string) string {
-		parsed, err := time.Parse(time.RFC3339, timestamp)
-		if err != nil {
-			return timestamp
-		}
-		return humanTimestamp(parsed)
-	},
-}).Parse(repositoryHTML))
+var repositoryTemplate = template.Must(template.New("repository").Funcs(template.FuncMap{"displayTime": func(s string) string {
+	t, e := time.Parse(time.RFC3339, s)
+	if e != nil {
+		return s
+	}
+	return humanTimestamp(t)
+}}).Parse(repositoryHTML))
 
 func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/repositories/lookup", jobs.lookupHTTP)
+	mux.HandleFunc("GET /v1/prints", jobs.repositoryHistoryDataHTTP)
 	mux.HandleFunc("POST /v1/repositories", jobs.submitHTTP)
 	mux.HandleFunc("GET /v1/repositories/{id}", jobs.infoHTTP)
 	mux.HandleFunc("GET /repositories", repositoryHistoryRedirectHTTP)
@@ -74,20 +72,23 @@ func (jobs *repositoryJobs) lookupHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	message := &apiv1.RepositoryLookup{RepositoryUrl: "https://github.com/" + slug,
 		Branch: edition.branch, CurrentSha: edition.sha, CommitDate: edition.committed.Format(time.RFC3339)}
-	var id string
-	err = jobs.db.QueryRowContext(ctx, `
-		SELECT id FROM repository_jobs WHERE lower(repository) = lower(?) AND status = 'ready'
-		ORDER BY (commit_sha = ?) DESC, finished_at DESC, rowid DESC LIMIT 1`, slug, edition.sha).Scan(&id)
-	if err == nil {
-		var job repositoryJob
-		job, err = jobs.find(ctx, id)
-		if err == nil {
-			message.Snapshot = jobs.distributionMessage(job)
-		}
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	rows, err := jobs.store.list(ctx, "snapshot")
+	if err != nil {
 		writeJobError(w, err)
 		return
+	}
+	var best *storedRecord
+	for i := range rows {
+		r := &rows[i]
+		if !strings.EqualFold(r.Repository, slug) || r.Status != "ready" {
+			continue
+		}
+		if best == nil || (r.SHA == edition.sha && best.SHA != edition.sha) || (r.SHA == best.SHA && r.Created > best.Created) || (best.SHA != edition.sha && r.Created > best.Created) {
+			best = r
+		}
+	}
+	if best != nil {
+		message.Snapshot = jobs.distributionMessage(jobFromRecord(*best))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeProtoJSON(w, http.StatusOK, message)
@@ -131,6 +132,9 @@ func (jobs *repositoryJobs) distributionMessage(job repositoryJob) *apiv1.Reposi
 	message.LicenseStatus = job.licenseStatus()
 	message.LicenseId = job.license.ID
 	message.LicenseMessage = job.licenseMessage(jobs.enforceLicense)
+	if jobs.checkout != nil && job.canDistribute(jobs.enforceLicense) && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job)) {
+		message.LicenseMessage += " Checkout is available. " + jobs.checkout.displayPrice() + " per volume before tax."
+	}
 	if !job.canDistribute(jobs.enforceLicense) {
 		message.PdfUrl = ""
 		for _, volume := range message.Volumes {
@@ -216,8 +220,7 @@ func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	var checkoutPrice, checkoutNotice string
-	if jobs.checkout != nil && job.status == "ready" && job.canDistribute(jobs.enforceLicense) &&
-		(jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job)) {
+	if jobs.checkout != nil && job.status == "ready" && job.canDistribute(jobs.enforceLicense) && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job)) {
 		checkoutPrice = jobs.checkout.displayPrice()
 		switch r.URL.Query().Get("checkout") {
 		case "returned":
@@ -226,27 +229,23 @@ func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
 			checkoutNotice = "Checkout cancelled."
 		}
 	}
-	type printFileLinks struct {
+	type links struct {
 		Number          int
 		Interior, Cover string
 	}
-	var printFiles []printFileLinks
+	var files []links
 	for i := range job.printFileCount {
-		if !job.canDistribute(jobs.enforceLicense) {
-			break
+		if job.canDistribute(jobs.enforceLicense) {
+			p := printFilePath(job.id, i+1)
+			files = append(files, links{i + 1, p + "/interior.pdf", p + "/cover.pdf"})
 		}
-		path := printFilePath(job.id, i+1)
-		printFiles = append(printFiles, printFileLinks{i + 1, path + "/interior.pdf", path + "/cover.pdf"})
 	}
 	data := struct {
 		*apiv1.RepositoryJob
-		Repository     string
-		HistoryURL     string
-		CheckoutPrice  string
-		CheckoutNotice string
-		PrintFiles     []printFileLinks
-		QuoteShipping  bool
-	}{jobs.distributionMessage(job), job.repository, repositoryHistoryURL(job.repository), checkoutPrice, checkoutNotice, printFiles, checkoutQuoteFieldsEnabled(jobs.checkout)}
+		Repository, HistoryURL, CheckoutPrice, CheckoutNotice string
+		PrintFiles                                            []links
+		QuoteShipping                                         bool
+	}{jobs.distributionMessage(job), job.repository, repositoryHistoryURL(job.repository), checkoutPrice, checkoutNotice, files, checkoutQuoteFieldsEnabled(jobs.checkout)}
 	if err := repositoryTemplate.Execute(w, data); err != nil {
 		log.Printf("render repository page: %v", err)
 	}
@@ -272,7 +271,7 @@ func (jobs *repositoryJobs) downloadVolumeHTTP(w http.ResponseWriter, r *http.Re
 	}
 	number, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || number < 1 {
-		writeJobError(w, sql.ErrNoRows)
+		writeJobError(w, errNotFound)
 		return
 	}
 	repository, pdf, err := jobs.volumePDF(r.Context(), r.PathValue("id"), number)
@@ -285,7 +284,7 @@ func (jobs *repositoryJobs) downloadVolumeHTTP(w http.ResponseWriter, r *http.Re
 }
 
 func writeJobError(w http.ResponseWriter, err error) {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, errNotFound) {
 		writeAPIError(w, http.StatusNotFound, "repository job or finished PDF not found")
 		return
 	}

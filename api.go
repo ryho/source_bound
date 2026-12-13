@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -38,24 +39,28 @@ func serve(address string) error {
 	defer cancelStartup()
 	var jobs *repositoryJobs
 	var err error
-	if dsn := os.Getenv("SOURCEBOUND_DATABASE_URL"); dsn != "" || os.Getenv("PGHOST") != "" {
-		jobs, err = openPostgresRepositoryJobs(startup, dsn)
-	} else {
-		filename := os.Getenv("SOURCEBOUND_DB")
-		if filename == "" {
-			filename = "sourcebound.db"
-		}
-		jobs, err = openRepositoryJobs(filename)
-	}
+	db, openErr := openDynamo(startup)
+	err = openErr
+	jobs = &repositoryJobs{store: db, github: githubArchiveClient()}
 	if err != nil {
 		return err
 	}
-	defer jobs.db.Close()
+
 	if bucket := os.Getenv("SOURCEBOUND_S3_BUCKET"); bucket != "" {
 		jobs.artifacts, err = openS3Artifacts(startup, bucket)
 		if err != nil {
 			return err
 		}
+	}
+	if jobs.artifacts == nil {
+		dir := os.Getenv("SOURCEBOUND_ARTIFACT_DIR")
+		if dir == "" {
+			dir = ".sourcebound/artifacts"
+		}
+		if os.Getenv("SOURCEBOUND_DYNAMODB_ENDPOINT") == "" {
+			return errors.New("AWS DynamoDB requires SOURCEBOUND_S3_BUCKET")
+		}
+		jobs.artifacts = &localArtifacts{dir: dir}
 	}
 	jobs.checkout, err = loadCheckout()
 	if err != nil {
@@ -124,13 +129,14 @@ func apiHandler(jobs *repositoryJobs) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(indexHTML)
 	})
+	mux.HandleFunc("GET /static/{file}", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	mux.HandleFunc("POST /v1/render", renderHTTP)
 	mux.HandleFunc("POST /v1/recover", recoverHTTP)
 	if jobs != nil {
 		mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			defer cancel()
-			if err := jobs.db.PingContext(ctx); err != nil {
+			if err := jobs.store.ping(ctx); err != nil {
 				http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 				return
 			}
@@ -138,7 +144,26 @@ func apiHandler(jobs *repositoryJobs) http.Handler {
 		})
 		jobs.routes(mux)
 	}
-	return mux
+	allowed := map[string]bool{}
+	for _, origin := range strings.Split(os.Getenv("SOURCEBOUND_CORS_ORIGINS"), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			allowed[origin] = true
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && allowed[origin] {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func renderHTTP(w http.ResponseWriter, r *http.Request) {

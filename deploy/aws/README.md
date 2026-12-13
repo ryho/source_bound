@@ -2,25 +2,17 @@
 
 SourceBound runs the same Go HTTP server and background worker on your laptop
 or in ECS. The staging stack keeps PDFs in a private S3 bucket and jobs and
-orders in a private RDS PostgreSQL instance. Stripe and Lulu remain in sandbox
+orders in DynamoDB on-demand. Stripe and Lulu remain in sandbox
 mode. The stack creates billable AWS resources.
 
 ## Local without AWS
 
-```sh
-go run . serve
-```
-
-With no `SOURCEBOUND_DATABASE_URL` or `PGHOST`, the app uses SQLite.
-`SOURCEBOUND_DB` selects its file. With no `SOURCEBOUND_S3_BUCKET`, PDFs stay in
-the database. Local renders and downloads require no AWS credentials. To run
-the image locally, mount a container-writable volume at `/data` and map port
-8080.
+Follow [DYNAMODB.md](../../DYNAMODB.md) to start DynamoDB Local and the server.
+Local PDFs are saved in .sourcebound/artifacts. AWS stores PDFs in private S3.
 
 ## Prepare a staging deployment
 
-1. Choose a VPC with two public subnets and an internet gateway, and two private
-   database subnets across two Availability Zones. Obtain an ACM certificate
+1. Choose a VPC with two public subnets and an internet gateway. Obtain an ACM certificate
    in the same AWS region for a staging hostname you control. The load
    balancer serves public HTTPS. The tasks use public IPs for outbound calls
    and receive inbound traffic on port 8080 only from the load balancer.
@@ -49,7 +41,7 @@ the image locally, mount a container-writable volume at `/data` and map port
      --capabilities CAPABILITY_IAM \
      --parameter-overrides \
        VpcId="$VPC_ID" PublicSubnets="$PUBLIC_SUBNETS" \
-       DatabaseSubnets="$DB_SUBNETS" ImageUri="$IMAGE_URI" \
+       ImageUri="$IMAGE_URI" \
        Hostname="$STAGING_HOSTNAME" CertificateArn="$CERTIFICATE_ARN"
    ```
 

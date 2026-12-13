@@ -3,9 +3,9 @@ package main
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"database/sql"
+
 	_ "embed"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"html/template"
@@ -35,58 +35,37 @@ func money(cents int64) string {
 	return fmt.Sprintf("$%d.%02d", cents/100, cents%100)
 }
 
-const orderViewSelect = `
-	SELECT o.id, o.repository_id, r.repository, o.volumes, o.amount_cents, o.shipping_cents,
-		o.tax_cents, o.total_cents, o.quote_cost_cents, o.paid_at, o.lulu_status, o.lulu_job_id, o.lulu_vendor_status
-	FROM print_orders o JOIN repository_jobs r ON r.id = o.repository_id`
-
-func scanOrderView(row interface{ Scan(...any) error }) (orderView, error) {
-	var order orderView
-	var selection string
-	var subtotal, shipping int64
-	var tax, total, cost, paid, jobID sql.NullInt64
-	var status sql.NullString
-	err := row.Scan(&order.ID, &order.Snapshot, &order.Repository, &selection, &subtotal, &shipping,
-		&tax, &total, &cost, &paid, &status, &jobID, &order.VendorStatus)
-	if err != nil {
-		return order, err
+func orderFromRecord(r storedRecord) orderView {
+	o := orderView{ID: r.ID, Snapshot: r.Snapshot, Repository: r.Repository, Volumes: r.Volumes, Subtotal: money(r.Amount), Shipping: money(r.Shipping), LuluJob: r.LuluID, VendorStatus: r.VendorStatus, Paid: r.Paid > 0, Review: r.LuluStatus == "needs_review"}
+	if o.Paid {
+		o.Tax = money(r.Tax)
+		o.Total = money(r.Total)
 	}
-	if err := json.Unmarshal([]byte(selection), &order.Volumes); err != nil {
-		return order, err
+	if r.Destination != "" {
+		o.VendorCost = money(r.Cost)
 	}
-	order.Subtotal, order.Shipping = money(subtotal), money(shipping)
-	order.Paid, order.LuluJob = paid.Valid, jobID.Int64
-	if tax.Valid {
-		order.Tax = money(tax.Int64)
-	}
-	if total.Valid {
-		order.Total = money(total.Int64)
-	}
-	if cost.Valid {
-		order.VendorCost = money(cost.Int64)
-	}
-	order.Review = status.String == "needs_review"
 	switch {
-	case !order.Paid:
-		order.Status, order.Refresh = "Waiting for payment", true
-	case order.Review:
-		order.Status = "Payment received · fulfillment needs review"
-	case order.VendorStatus == "REJECTED" || order.VendorStatus == "CANCELED":
-		order.Status = "Payment received · fulfillment needs review"
-	case order.VendorStatus == "SHIPPED":
-		order.Status = "Shipped"
-	case status.String == "submitted":
-		order.Status, order.Refresh = "Submitted to Lulu", true
-	case status.String == "submitting":
-		order.Status, order.Refresh = "Submitting to Lulu", true
-	case status.String == "awaiting_payment":
-		order.Status, order.Refresh = "Queued for fulfillment", true
+	case !o.Paid:
+		o.Status = "Waiting for payment"
+		o.Refresh = true
+	case o.Review || r.VendorStatus == "REJECTED" || r.VendorStatus == "CANCELED":
+		o.Status = "Payment received · fulfillment needs review"
+	case r.VendorStatus == "SHIPPED":
+		o.Status = "Shipped"
+	case r.LuluStatus == "submitted":
+		o.Status = "Submitted to Lulu"
+		o.Refresh = true
+	case r.LuluStatus == "submitting":
+		o.Status = "Submitting to Lulu"
+		o.Refresh = true
+	case r.LuluStatus == "awaiting_payment":
+		o.Status = "Queued for fulfillment"
+		o.Refresh = true
 	default:
-		order.Status = "Payment received"
+		o.Status = "Payment received"
 	}
-	return order, nil
+	return o
 }
-
 func writeOrdersPage(w http.ResponseWriter, templateName string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -103,8 +82,9 @@ func (jobs *repositoryJobs) orderHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	order, err := scanOrderView(jobs.db.QueryRowContext(r.Context(), orderViewSelect+` WHERE o.id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
+	record, err := jobs.store.get(r.Context(), "order", id)
+	order := orderFromRecord(record)
+	if errors.Is(err, errNotFound) {
 		http.NotFound(w, r)
 		return
 	}
@@ -131,30 +111,19 @@ func (jobs *repositoryJobs) orderAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (jobs *repositoryJobs) orderAdminHTTP(w http.ResponseWriter, r *http.Request) {
-	rows, err := jobs.db.QueryContext(r.Context(), orderViewSelect+`
-		WHERE o.paid_at IS NOT NULL
-		ORDER BY (COALESCE(o.lulu_status = 'needs_review', FALSE) OR o.lulu_vendor_status IN ('REJECTED', 'CANCELED')) DESC,
-		         o.paid_at DESC, o.id DESC LIMIT 100`)
+	rows, err := jobs.store.list(r.Context(), "order")
 	if err != nil {
 		writeJobError(w, err)
 		return
 	}
-	defer rows.Close()
 	data := struct {
 		Orders    []orderView
 		Reconcile bool
 	}{Reconcile: jobs.checkout != nil && jobs.checkout.lulu != nil}
-	for rows.Next() {
-		order, err := scanOrderView(rows)
-		if err != nil {
-			writeJobError(w, err)
-			return
+	for i := len(rows) - 1; i >= 0 && len(data.Orders) < 100; i-- {
+		if rows[i].Paid > 0 {
+			data.Orders = append(data.Orders, orderFromRecord(rows[i]))
 		}
-		data.Orders = append(data.Orders, order)
-	}
-	if err := rows.Err(); err != nil {
-		writeJobError(w, err)
-		return
 	}
 	writeOrdersPage(w, "admin", data)
 }
@@ -169,16 +138,16 @@ func (jobs *repositoryJobs) reconcileOrderHTTP(w http.ResponseWriter, r *http.Re
 		return
 	}
 	id := r.PathValue("id")
-	var jobID sql.NullInt64
-	err := jobs.db.QueryRowContext(r.Context(), `
-		SELECT lulu_job_id FROM print_orders WHERE id = ? AND paid_at IS NOT NULL
-		AND lulu_status IN ('needs_review', 'submitted')`, id).Scan(&jobID)
+	record, err := jobs.store.get(r.Context(), "order", id)
 	if err != nil {
 		writeJobError(w, err)
 		return
 	}
-	// Reconciliation only reads Lulu, even when the original submission timed out.
-	job, err := jobs.checkout.lulu.lookupJob(r.Context(), id, jobID.Int64)
+	if record.Paid == 0 || (record.LuluStatus != "needs_review" && record.LuluStatus != "submitted") {
+		http.Error(w, "Order is unavailable for reconciliation.", 409)
+		return
+	}
+	job, err := jobs.checkout.lulu.lookupJob(r.Context(), id, record.LuluID)
 	if err != nil {
 		log.Printf("reconcile Lulu order %s: %v", id, err)
 		http.Error(w, "Could not confirm a matching Lulu job. The order was left for review.", http.StatusConflict)

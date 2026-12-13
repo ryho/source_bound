@@ -158,7 +158,7 @@
       <p>Turn source code into a printable PDF and recover it from scans.</p>
     </header>
 
-    <form class="repository-form" action="/repositories" method="get">
+    <form class="repository-form" id="repository-form">
       <div>
         <h2>Print a GitHub repository</h2>
         <p class="description">Find saved print runs and check the license on a new snapshot.</p>
@@ -169,30 +169,11 @@
           <input id="repository-url" name="url" type="url" placeholder="https://github.com/owner/repository" required>
         </div>
         <button type="submit">Look up repository</button>
+        <p class="status" id="repository-status" role="status"></p>
       </div>
     </form>
 
     <div class="forms">
-      <form data-upload action="/v1/render" method="post" enctype="multipart/form-data">
-        <div>
-          <h2>Render a PDF</h2>
-          <p class="description" id="source-help">Long lines wrap and larger files span multiple US Letter pages.</p>
-        </div>
-        <div>
-          <label for="source-file">Source file</label>
-          <input id="source-file" name="file" type="file" aria-describedby="source-help" required>
-        </div>
-        <div>
-          <label for="page-title">Page title <span>(optional)</span></label>
-          <input id="page-title" type="text" placeholder="Defaults to the filename">
-        </div>
-        <div class="actions">
-          <button type="submit">Render PDF</button>
-          <a download="source.pdf" hidden>Download PDF</a>
-          <p class="status" role="status"></p>
-        </div>
-      </form>
-
       <form data-upload action="/v1/recover" method="post" enctype="multipart/form-data">
         <div>
           <h2>Recover a file</h2>
@@ -212,6 +193,70 @@
     </div>
   </main>
   <script>
+    const repositoryForm = document.querySelector("#repository-form");
+    const repositoryStatus = document.querySelector("#repository-status");
+    repositoryForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const url = repositoryForm.querySelector("[name=url]").value.trim();
+      const button = repositoryForm.querySelector("button");
+      button.disabled = true;
+      repositoryStatus.textContent = "Looking up repository…";
+      try {
+        const response = await fetch("/v1/repositories/lookup?" + new URLSearchParams({url}));
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Repository lookup failed.");
+        if (data.snapshot?.permalink) window.location.assign(data.snapshot.permalink + "?view=1");
+        else window.location.assign("/?repository=" + encodeURIComponent(url));
+      } catch (error) {
+        repositoryStatus.textContent = error.message;
+      } finally { button.disabled = false; }
+    });
+
+    const repositoryParam = new URLSearchParams(location.search).get("repository");
+    const snapshotView = location.pathname.match(/^\/repositories\/([^/]+)$/);
+    if (snapshotView) {
+      document.querySelector(".repository-form").hidden = true;
+      document.querySelector(".forms").hidden = true;
+      fetch("/v1/repositories/" + encodeURIComponent(snapshotView[1])).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.message); return data; }).then(job => {
+        const main = document.querySelector("main"), card = document.createElement("article"), heading = document.createElement("h1");
+        heading.textContent = job.repositoryUrl || "Repository snapshot"; card.append(heading);
+        const status = document.createElement("p"); status.textContent = `${job.status}${job.licenseId ? ` · ${job.licenseId}` : ""}`; card.append(status);
+        if (job.licenseMessage) { const message = document.createElement("p"); message.textContent = job.licenseMessage; card.append(message); }
+        for (const volume of job.volumes || []) { const p = document.createElement("p"), a = document.createElement("a"); a.href = volume.pdfUrl; a.textContent = `Download volume ${volume.number} · ${volume.pages} pages`; p.append(a); card.append(p); }
+        if (job.status === "queued" || job.status === "running") setTimeout(() => location.reload(), 3000);
+        if (job.status === "ready" && (job.volumes || []).length && job.licenseMessage?.includes("Checkout is available.")) {
+          const form = document.createElement("form"); form.method = "post"; form.action = location.pathname + "/checkout";
+          const first = document.createElement("button"); first.name = "selection"; first.value = "first"; first.textContent = "Buy volume 1"; form.append(first);
+          const all = document.createElement("button"); all.name = "selection"; all.value = "all"; all.textContent = `Buy all ${job.volumes.length} volumes`; form.append(all); card.append(form);
+        }
+        main.append(card);
+      }).catch(error => { document.querySelector("header p").textContent = error.message || "Could not load snapshot."; });
+    }
+    if (repositoryParam) {
+      const repositoryForm = document.querySelector("#repository-form");
+      const title = document.querySelector("header p");
+      document.querySelector(".repository-form h2").textContent = "Repository print history";
+      repositoryForm.hidden = true;
+      document.querySelector(".forms").hidden = true;
+      fetch("/v1/prints?" + new URLSearchParams({repository: repositoryParam}))
+        .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.message); return data; })
+        .then(data => {
+          title.textContent = data.repository + " · print history";
+          const list = document.createElement("section");
+          list.innerHTML = "<h2>Print runs</h2>";
+          const items = document.createElement("ol");
+          for (const run of data.prints || []) {
+            const li = document.createElement("li");
+            const a = document.createElement("a"); a.href = run.url; a.textContent = `${run.edition} edition · ${run.status}`;
+            li.append(a); items.append(li);
+          }
+          if (!(data.prints || []).length) list.append(document.createTextNode("No print runs yet."));
+          else list.append(items);
+          document.querySelector("main").append(list);
+        })
+        .catch(error => { title.textContent = error.message || "Could not load print history."; });
+    }
+
     async function responseError(response) {
       const error = await response.json().catch(() => null);
       return error?.message || `Request failed (HTTP ${response.status}).`;

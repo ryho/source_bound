@@ -3,33 +3,28 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
-	"path/filepath"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 type repositoryJobs struct {
-	db             *repositoryDB
+	store          *dynamoStore
 	artifacts      artifactStorage
 	github         *http.Client
 	checkout       *checkoutConfig
 	adminPassword  string
 	enforceLicense bool
 }
-
 type repositoryJob struct {
 	id, repository, status, message string
 	branch, commitSHA, commitDate   string
 	createdAt                       int64
-	finishedAt                      sql.NullInt64
+	finishedAt                      optionalTimestamp
 	sourceFiles, skippedFiles       int
 	options                         editionOptions
 	omitted                         []string
@@ -39,12 +34,10 @@ type repositoryJob struct {
 	license                         licenseAssessment
 	licenseReviewed                 bool
 }
-
 type repositoryClaim struct {
-	id, repository    string
-	attempt           int64
-	branch, sha, date string
-	optionsJSON       string
+	id, repository                 string
+	attempt                        int64
+	branch, sha, date, optionsJSON string
 }
 
 const (
@@ -52,281 +45,75 @@ const (
 	repositoryLease      = 90 * time.Second
 )
 
-func openRepositoryJobs(filename string) (*repositoryJobs, error) {
-	absolute, err := filepath.Abs(filename)
-	if err != nil {
-		return nil, err
+func jobFromRecord(r storedRecord) repositoryJob {
+	pages := r.Pages
+	if len(pages) == 1 {
+		pages = nil
 	}
-	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(absolute)}
-	dsn.RawQuery = url.Values{"_pragma": {"busy_timeout(5000)"}, "_txlock": {"immediate"}}.Encode()
-	db, err := sql.Open("sqlite", dsn.String())
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if _, err = db.Exec("PRAGMA journal_mode = WAL"); err == nil {
-		err = migrateRepositoryJobs(db)
-	}
-	if err != nil {
-		db.Close()
-		return nil, fmt.Errorf("initialize SQLite: %w", err)
-	}
-	return &repositoryJobs{db: &repositoryDB{DB: db}, github: githubArchiveClient()}, nil
+	return repositoryJob{id: r.ID, repository: r.Repository, status: r.Status, message: r.Message, branch: r.Branch, commitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: optionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, volumePages: pages, printFileCount: len(r.PrintPages), artifactPrefix: r.Prefix, license: r.License, licenseReviewed: r.Reviewed}
 }
-
-const initialRepositorySchema = `
-		CREATE TABLE IF NOT EXISTS repository_jobs (
-			id TEXT PRIMARY KEY,
-			repository TEXT NOT NULL,
-			status TEXT NOT NULL DEFAULT 'queued'
-				CHECK (status IN ('queued', 'running', 'ready', 'failed')),
-			message TEXT NOT NULL DEFAULT '',
-			created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-			finished_at INTEGER,
-			lease_until INTEGER,
-			attempt INTEGER NOT NULL DEFAULT 0,
-			source_files INTEGER NOT NULL DEFAULT 0,
-			skipped_files INTEGER NOT NULL DEFAULT 0,
-			pdf BLOB
-		);
-		CREATE INDEX IF NOT EXISTS repository_queue
-			ON repository_jobs (status, created_at);`
-
-func migrateRepositoryJobs(db *sql.DB) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
+func (jobs *repositoryJobs) create(ctx context.Context, e repositoryEdition, o editionOptions) (repositoryJob, error) {
+	r := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: e.repository, Status: "queued", Branch: e.branch, SHA: e.sha, Created: time.Now().Unix(), Options: o}
+	if !e.committed.IsZero() {
+		r.CommitDate = e.committed.Format(time.RFC3339)
 	}
-	defer tx.Rollback()
-	var version int
-	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if version == 0 {
-		if _, err := tx.Exec(initialRepositorySchema); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`
-			ALTER TABLE repository_jobs ADD COLUMN branch TEXT NOT NULL DEFAULT '';
-			ALTER TABLE repository_jobs ADD COLUMN commit_sha TEXT NOT NULL DEFAULT '';
-			ALTER TABLE repository_jobs ADD COLUMN commit_date TEXT NOT NULL DEFAULT '';
-			PRAGMA user_version = 1;`); err != nil {
-			return err
-		}
-	}
-	if version < 2 {
-		if _, err := tx.Exec(`
-			ALTER TABLE repository_jobs ADD COLUMN edition_options TEXT NOT NULL DEFAULT '{"mode":"full"}';
-			ALTER TABLE repository_jobs ADD COLUMN omissions TEXT NOT NULL DEFAULT '[]';
-			PRAGMA user_version = 2;`); err != nil {
-			return err
-		}
-	}
-	if version < 3 {
-		if _, err := tx.Exec(`
-			CREATE TABLE IF NOT EXISTS print_orders (
-				id TEXT PRIMARY KEY,
-				repository_id TEXT NOT NULL REFERENCES repository_jobs(id),
-				amount_cents INTEGER NOT NULL,
-				stripe_session_id TEXT UNIQUE,
-				created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-				paid_at INTEGER
-			);
-			PRAGMA user_version = 3;`); err != nil {
-			return err
-		}
-	}
-	if version < 4 {
-		if _, err := tx.Exec(`
-			ALTER TABLE print_orders ADD COLUMN tax_cents INTEGER;
-			ALTER TABLE print_orders ADD COLUMN total_cents INTEGER;
-			UPDATE print_orders SET tax_cents = 0, total_cents = amount_cents WHERE paid_at IS NOT NULL;
-			PRAGMA user_version = 4;`); err != nil {
-			return err
-		}
-	}
-	if version < 5 {
-		if _, err := tx.Exec(`
-			ALTER TABLE print_orders ADD COLUMN lulu_status TEXT
-				CHECK (lulu_status IN ('awaiting_payment', 'submitting', 'submitted', 'needs_review'));
-			ALTER TABLE print_orders ADD COLUMN lulu_job_id INTEGER;
-			PRAGMA user_version = 5;`); err != nil {
-			return err
-		}
-	}
-	if version < 6 {
-		if _, err := tx.Exec(`
-			CREATE TABLE repository_volumes (
-				repository_id TEXT NOT NULL REFERENCES repository_jobs(id),
-				number INTEGER NOT NULL,
-				pages INTEGER NOT NULL,
-				pdf BLOB NOT NULL,
-				PRIMARY KEY (repository_id, number)
-			);
-			PRAGMA user_version = 6;`); err != nil {
-			return err
-		}
-	}
-	if version < 7 {
-		if _, err := tx.Exec(`
-			ALTER TABLE print_orders ADD COLUMN volumes TEXT NOT NULL DEFAULT '[]';
-			PRAGMA user_version = 7;`); err != nil {
-			return err
-		}
-	}
-	if version < 8 {
-		if _, err := tx.Exec(`
-			CREATE TABLE repository_print_files (
-				repository_id TEXT NOT NULL REFERENCES repository_jobs(id),
-				number INTEGER NOT NULL,
-				pages INTEGER NOT NULL,
-				package_id TEXT NOT NULL,
-				interior BLOB NOT NULL,
-				cover BLOB NOT NULL,
-				PRIMARY KEY (repository_id, number)
-			);
-			ALTER TABLE print_orders ADD COLUMN lulu_package TEXT NOT NULL DEFAULT '';
-			PRAGMA user_version = 8;`); err != nil {
-			return err
-		}
-	}
-	if version < 9 {
-		if _, err := tx.Exec(`
-			ALTER TABLE repository_jobs ADD COLUMN artifact_prefix TEXT NOT NULL DEFAULT '';
-			PRAGMA user_version = 9;`); err != nil {
-			return err
-		}
-	}
-	if version < 10 {
-		if _, err := tx.Exec(`
-			ALTER TABLE print_orders ADD COLUMN shipping_cents INTEGER NOT NULL DEFAULT 0;
-			ALTER TABLE print_orders ADD COLUMN quote_cost_cents INTEGER;
-			ALTER TABLE print_orders ADD COLUMN quoted_destination TEXT NOT NULL DEFAULT '';
-			ALTER TABLE print_orders ADD COLUMN lulu_vendor_status TEXT NOT NULL DEFAULT '';
-			ALTER TABLE print_orders ADD COLUMN lulu_refresh_at INTEGER NOT NULL DEFAULT 0;
-			CREATE TABLE fulfillment_queue (
-				order_id TEXT PRIMARY KEY REFERENCES print_orders(id),
-				address TEXT NOT NULL,
-				claim_until INTEGER
-			);
-			UPDATE print_orders SET lulu_status = 'needs_review'
-			WHERE lulu_status = 'submitting' OR (lulu_status = 'awaiting_payment' AND paid_at IS NOT NULL);
-			PRAGMA user_version = 10;`); err != nil {
-			return err
-		}
-	}
-	if version < 11 {
-		if _, err := tx.Exec(`
-			ALTER TABLE repository_jobs ADD COLUMN license_assessment TEXT NOT NULL DEFAULT '{}';
-			ALTER TABLE repository_jobs ADD COLUMN license_reviewed_at INTEGER;
-			PRAGMA user_version = 11;`); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	err := jobs.store.put(ctx, &r)
+	return jobFromRecord(r), err
 }
-
-func (jobs *repositoryJobs) create(ctx context.Context, edition repositoryEdition, options editionOptions) (repositoryJob, error) {
-	job := repositoryJob{id: rand.Text(), repository: edition.repository, status: "queued", branch: edition.branch, commitSHA: edition.sha, options: options}
-	if !edition.committed.IsZero() {
-		job.commitDate = edition.committed.Format(time.RFC3339)
-	}
-	encoded, err := json.Marshal(options)
-	if err != nil {
-		return job, err
-	}
-	err = jobs.db.QueryRowContext(ctx, `
-		INSERT INTO repository_jobs (id, repository, branch, commit_sha, commit_date, edition_options)
-		VALUES (?, ?, ?, ?, ?, ?) RETURNING created_at`,
-		job.id, job.repository, job.branch, job.commitSHA, job.commitDate, string(encoded)).Scan(&job.createdAt)
-	return job, err
-}
-
 func (jobs *repositoryJobs) find(ctx context.Context, id string) (repositoryJob, error) {
-	job := repositoryJob{id: id}
-	var settings, omissions, license string
-	err := jobs.db.QueryRowContext(ctx, `
-		SELECT repository, status, message, created_at, finished_at, source_files, skipped_files,
-		       branch, commit_sha, commit_date, edition_options, omissions,
-		       artifact_prefix, license_assessment, license_reviewed_at IS NOT NULL, (SELECT count(*) FROM repository_print_files WHERE repository_id = repository_jobs.id AND package_id = ?)
-		FROM repository_jobs WHERE id = ?`, paperbackPackage, id).Scan(
-		&job.repository, &job.status, &job.message, &job.createdAt, &job.finishedAt, &job.sourceFiles, &job.skippedFiles,
-		&job.branch, &job.commitSHA, &job.commitDate, &settings, &omissions, &job.artifactPrefix, &license, &job.licenseReviewed, &job.printFileCount)
-	if err == nil {
-		err = json.Unmarshal([]byte(settings), &job.options)
-	}
-	if err == nil {
-		err = json.Unmarshal([]byte(omissions), &job.omitted)
-	}
-	if err == nil {
-		err = json.Unmarshal([]byte(license), &job.license)
-	}
-	if err == nil && job.status == "ready" {
-		rows, err := jobs.db.QueryContext(ctx, `SELECT pages FROM repository_volumes WHERE repository_id = ? ORDER BY number`, id)
-		if err != nil {
-			return job, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var pages int
-			if err := rows.Scan(&pages); err != nil {
-				return job, err
-			}
-			job.volumePages = append(job.volumePages, pages)
-		}
-		return job, rows.Err()
-	}
-	return job, err
+	r, err := jobs.store.get(ctx, "snapshot", id)
+	return jobFromRecord(r), err
 }
-
 func (jobs *repositoryJobs) pdf(ctx context.Context, id string) (string, []byte, error) {
-	var repository, prefix string
-	var pdf []byte
-	err := jobs.db.QueryRowContext(ctx, `
-		SELECT repository, pdf, artifact_prefix FROM repository_jobs
-		WHERE id = ? AND status = 'ready'
-		  AND NOT EXISTS (SELECT 1 FROM repository_volumes WHERE repository_id = repository_jobs.id)
-		  AND (pdf IS NOT NULL OR artifact_prefix <> '')`, id).Scan(&repository, &pdf, &prefix)
+	r, err := jobs.store.get(ctx, "snapshot", id)
 	if err != nil {
 		return "", nil, err
 	}
-	pdf, err = jobs.readArtifact(ctx, prefix, 1, "download", pdf)
-	return repository, pdf, err
+	if r.Status != "ready" || len(r.Pages) != 1 {
+		return "", nil, errNotFound
+	}
+	b, err := jobs.readArtifact(ctx, r.Prefix, 1, "download", nil)
+	return r.Repository, b, err
 }
-
-func (jobs *repositoryJobs) volumePDF(ctx context.Context, id string, number int) (string, []byte, error) {
-	var repository, prefix string
-	var pdf []byte
-	err := jobs.db.QueryRowContext(ctx, `
-		SELECT repository_jobs.repository, repository_volumes.pdf, repository_jobs.artifact_prefix
-		FROM repository_volumes JOIN repository_jobs ON repository_jobs.id = repository_volumes.repository_id
-		WHERE repository_id = ? AND number = ? AND status = 'ready'`, id, number).Scan(&repository, &pdf, &prefix)
+func (jobs *repositoryJobs) volumePDF(ctx context.Context, id string, n int) (string, []byte, error) {
+	r, err := jobs.store.get(ctx, "snapshot", id)
 	if err != nil {
 		return "", nil, err
 	}
-	pdf, err = jobs.readArtifact(ctx, prefix, number, "download", pdf)
-	return repository, pdf, err
+	if r.Status != "ready" || n < 1 || n > len(r.Pages) {
+		return "", nil, errNotFound
+	}
+	b, err := jobs.readArtifact(ctx, r.Prefix, n, "download", nil)
+	return r.Repository, b, err
 }
-
 func (jobs *repositoryJobs) claim(ctx context.Context) (repositoryClaim, error) {
-	var claim repositoryClaim
-	lock := ""
-	if jobs.db.postgres {
-		lock = " FOR UPDATE SKIP LOCKED"
+	rows, err := jobs.store.list(ctx, "snapshot")
+	if err != nil {
+		return repositoryClaim{}, err
 	}
-	err := jobs.db.QueryRowContext(ctx, `
-		UPDATE repository_jobs
-		SET status = 'running', lease_until = unixepoch() + ?, attempt = attempt + 1
-		WHERE id = (
-			SELECT id FROM repository_jobs
-			WHERE status = 'queued' OR (status = 'running' AND lease_until <= unixepoch())
-			ORDER BY created_at, rowid LIMIT 1`+lock+`
-		)
-		RETURNING id, repository, attempt, branch, commit_sha, commit_date, edition_options`, int64(repositoryLease/time.Second)).Scan(
-		&claim.id, &claim.repository, &claim.attempt, &claim.branch, &claim.sha, &claim.date, &claim.optionsJSON)
-	return claim, err
+	for _, candidate := range rows {
+		var claimed storedRecord
+		err = jobs.store.update(ctx, "snapshot", candidate.ID, func(r *storedRecord) error {
+			if r.Status != "queued" && (r.Status != "running" || r.Lease > time.Now().Unix()) {
+				return errConflict
+			}
+			r.Status = "running"
+			r.Attempt++
+			r.Lease = time.Now().Add(repositoryLease).Unix()
+			claimed = *r
+			return nil
+		})
+		if errors.Is(err, errConflict) {
+			continue
+		}
+		if err != nil {
+			return repositoryClaim{}, err
+		}
+		b, _ := json.Marshal(claimed.Options)
+		return repositoryClaim{id: claimed.ID, repository: claimed.Repository, attempt: claimed.Attempt, branch: claimed.Branch, sha: claimed.SHA, date: claimed.CommitDate, optionsJSON: string(b)}, nil
+	}
+	return repositoryClaim{}, errNotFound
 }
-
 func (jobs *repositoryJobs) run(ctx context.Context, client *http.Client) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -336,7 +123,7 @@ func (jobs *repositoryJobs) run(ctx context.Context, client *http.Client) {
 			jobs.process(ctx, client, claim)
 			continue
 		}
-		if !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
+		if !errors.Is(err, errNotFound) && ctx.Err() == nil {
 			log.Printf("claim repository job: %v", err)
 		}
 		select {
@@ -390,9 +177,14 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelSave()
 	if ctx.Err() != nil {
-		_, err = jobs.db.ExecContext(save, `
-			UPDATE repository_jobs SET status = 'queued', lease_until = NULL
-			WHERE id = ? AND attempt = ? AND status = 'running'`, claim.id, claim.attempt)
+		err = jobs.store.update(save, "snapshot", claim.id, func(r *storedRecord) error {
+			if r.Attempt != claim.attempt || r.Status != "running" {
+				return errConflict
+			}
+			r.Status = "queued"
+			r.Lease = 0
+			return nil
+		})
 	} else {
 		status, message := "ready", ""
 		if work.Err() != nil {
@@ -417,57 +209,32 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 	}
 }
 
-func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, claim repositoryClaim, volumes []repositoryVolume, status, message string, fileCount, skipped int, edition repositoryEdition, commitDate, omissions, prefix string, assessment licenseAssessment) error {
-	license, err := json.Marshal(assessment)
-	if err != nil {
-		return err
-	}
-	tx, err := jobs.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var pdf []byte
-	if len(volumes) == 1 && prefix == "" {
-		pdf = volumes[0].pdf
-	}
-	// Publish all artifacts together, only for the worker that owns this attempt.
-	result, err := tx.ExecContext(ctx, jobs.db.bind(`
-			UPDATE repository_jobs
-			SET status = ?, message = ?, pdf = ?, source_files = ?, skipped_files = ?,
-			    branch = ?, commit_sha = ?, commit_date = ?, omissions = ?,
-			    finished_at = unixepoch(), lease_until = NULL, artifact_prefix = ?, license_assessment = ?, license_reviewed_at = NULL
-			WHERE id = ? AND attempt = ? AND status = 'running'`),
-		status, message, pdf, fileCount, skipped, edition.branch, edition.sha, commitDate, omissions, prefix, string(license), claim.id, claim.attempt)
-	if err != nil {
-		return err
-	}
-	updated, err := result.RowsAffected()
-	if err != nil || updated == 0 {
-		return err
-	}
-	if len(volumes) > 1 {
-		for i, volume := range volumes {
-			data := volume.pdf
-			if prefix != "" {
-				data = []byte{}
-			}
-			if _, err := tx.ExecContext(ctx, jobs.db.bind(`INSERT INTO repository_volumes (repository_id, number, pages, pdf) VALUES (?, ?, ?, ?)`),
-				claim.id, i+1, volume.pages, data); err != nil {
-				return err
-			}
+func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c repositoryClaim, volumes []repositoryVolume, status, message string, count, skipped int, e repositoryEdition, date, omissions, prefix string, license licenseAssessment) error {
+	return jobs.store.update(ctx, "snapshot", c.id, func(r *storedRecord) error {
+		if r.Status != "running" || r.Attempt != c.attempt {
+			return errConflict
 		}
-	}
-	for i, volume := range volumes {
-		interior, cover := volume.printInterior, volume.printCover
-		if prefix != "" {
-			interior, cover = []byte{}, []byte{}
-		}
-		if _, err := tx.ExecContext(ctx, jobs.db.bind(`
-			INSERT INTO repository_print_files (repository_id, number, pages, package_id, interior, cover)
-			VALUES (?, ?, ?, ?, ?, ?)`), claim.id, i+1, volume.printPages, paperbackPackage, interior, cover); err != nil {
+		r.Status = status
+		r.Message = message
+		r.SourceFiles = count
+		r.SkippedFiles = skipped
+		r.Branch = e.branch
+		r.SHA = e.sha
+		r.CommitDate = date
+		r.Prefix = prefix
+		r.License = license
+		r.Reviewed = false
+		r.Finished = time.Now().Unix()
+		r.Lease = 0
+		r.Pages = nil
+		r.PrintPages = nil
+		if err := json.Unmarshal([]byte(omissions), &r.Omitted); err != nil {
 			return err
 		}
-	}
-	return tx.Commit()
+		for _, v := range volumes {
+			r.Pages = append(r.Pages, v.pages)
+			r.PrintPages = append(r.PrintPages, v.printPages)
+		}
+		return nil
+	})
 }

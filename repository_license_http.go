@@ -1,15 +1,15 @@
 package main
 
 import (
-	"database/sql"
 	_ "embed"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"net/url"
+	"reflect"
 )
 
 //go:embed web/licenses.html
@@ -45,37 +45,19 @@ func renderLicensePage(w http.ResponseWriter, name string, data any) {
 }
 
 func (jobs *repositoryJobs) licensesHTTP(w http.ResponseWriter, r *http.Request) {
-	rows, err := jobs.db.QueryContext(r.Context(), `
-		SELECT id, repository, commit_sha, license_assessment, license_reviewed_at IS NOT NULL
-		FROM repository_jobs WHERE status = 'ready'
-		ORDER BY (license_reviewed_at IS NOT NULL), created_at DESC, rowid DESC LIMIT 100`)
+	rows, err := jobs.store.list(r.Context(), "snapshot")
 	if err != nil {
 		writeJobError(w, err)
 		return
 	}
-	defer rows.Close()
-	type review struct {
-		ID, Repository, SHA, License, Message string
-	}
+	type review struct{ ID, Repository, SHA, License, Message string }
 	var snapshots []review
-	for rows.Next() {
-		var item review
-		var data string
-		var job repositoryJob
-		if err := rows.Scan(&item.ID, &item.Repository, &item.SHA, &data, &job.licenseReviewed); err != nil {
-			writeJobError(w, err)
-			return
+	for i := len(rows) - 1; i >= 0 && len(snapshots) < 100; i-- {
+		record := rows[i]
+		if record.Status == "ready" {
+			job := jobFromRecord(record)
+			snapshots = append(snapshots, review{record.ID, record.Repository, record.SHA, record.License.ID, job.licenseMessage(true)})
 		}
-		if err := json.Unmarshal([]byte(data), &job.license); err != nil {
-			writeJobError(w, err)
-			return
-		}
-		item.License, item.Message = job.license.ID, job.licenseMessage(true)
-		snapshots = append(snapshots, item)
-	}
-	if err := rows.Err(); err != nil {
-		writeJobError(w, err)
-		return
 	}
 	renderLicensePage(w, "license-list", snapshots)
 }
@@ -87,7 +69,7 @@ func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if job.status != "ready" {
-		writeJobError(w, sql.ErrNoRows)
+		writeJobError(w, errNotFound)
 		return
 	}
 	reviewURL := "/admin/licenses/" + job.id
@@ -121,7 +103,7 @@ func (jobs *repositoryJobs) approveLicenseHTTP(w http.ResponseWriter, r *http.Re
 	}
 	ctx := r.Context()
 	job, err := jobs.find(ctx, r.PathValue("id"))
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, errNotFound) {
 		http.NotFound(w, r)
 		return
 	}
@@ -133,25 +115,15 @@ func (jobs *repositoryJobs) approveLicenseHTTP(w http.ResponseWriter, r *http.Re
 		http.Error(w, "This snapshot needs a new license and notices assessment or is outside the license allowlist.", http.StatusConflict)
 		return
 	}
-	assessment, err := json.Marshal(job.license)
+	err = jobs.store.update(ctx, "snapshot", job.id, func(record *storedRecord) error {
+		if !reflect.DeepEqual(record.License, job.license) || record.Status != "ready" || record.License.Status != licenseCandidate || !record.License.NoticesIncluded || !allowedPrintLicenses[record.License.ID] {
+			return errConflict
+		}
+		record.Reviewed = true
+		return nil
+	})
 	if err != nil {
 		writeJobError(w, err)
-		return
-	}
-	result, err := jobs.db.ExecContext(ctx, `
-		UPDATE repository_jobs SET license_reviewed_at = COALESCE(license_reviewed_at, unixepoch())
-		WHERE id = ? AND status = 'ready' AND license_assessment = ?`, job.id, string(assessment))
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	updated, err := result.RowsAffected()
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	if updated == 0 {
-		http.Error(w, "The license assessment changed. Review the snapshot again.", http.StatusConflict)
 		return
 	}
 	http.Redirect(w, r, "/admin/licenses/"+job.id, http.StatusSeeOther)

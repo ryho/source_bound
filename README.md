@@ -1,3 +1,8 @@
+# DynamoDB storage
+
+The current backend uses DynamoDB locally and on AWS. See [DYNAMODB.md](DYNAMODB.md)
+for current setup. Historical SQL examples elsewhere below are superseded by that guide.
+
 # source_bound
 Takes GitHub repos and turns them into OCR-able printed books
 
@@ -262,8 +267,10 @@ For a public HTTPS deployment, set `SOURCEBOUND_LULU_ARTIFACT_ORIGIN` to the
 origin that serves the snapshot's print-file URLs. With the Stripe and Lulu
 sandbox credentials set, this mode uses those stored files and the US Letter
 black-and-white, white-paper, matte paperback package. Leave the manual
-interior, cover and volume-file settings unset. Optionally set
-`SOURCEBOUND_LULU_SNAPSHOT_ID` to restrict sandbox ordering to one snapshot.
+interior, cover and volume-file settings unset. Generated-file mode derives
+the volume manifest from each snapshot, so any number of volumes is supported.
+Leave `SOURCEBOUND_LULU_SNAPSHOT_ID` empty to allow all snapshots, or set it
+only when deliberately restricting sandbox ordering to one snapshot.
 Use a new snapshot for a repository printed before production file generation
 was added. The public origin must stay reachable while Lulu fetches the files.
 
@@ -361,11 +368,11 @@ then order and scan a physical proof before enabling live checkout.
    Expect HTTP 204, the same SQLite job ID, and one Lulu job with that external
    ID. Keep the same database for the original delivery and the replay.
 
-For a multi-volume Lulu sandbox trial, replace the two single-book PDF URL
-settings with `SOURCEBOUND_LULU_VOLUME_FILES`. Set it to an ordered JSON array
-with one object per volume, starting at volume 1. Each object has an
-`interior_url` and a `cover_url`. The POD package applies to all volumes.
-Checkout appears when the file list covers the configured snapshot's set.
+For a legacy multi-volume Lulu sandbox trial using externally hosted PDFs,
+replace the two single-book PDF URL settings with
+`SOURCEBOUND_LULU_VOLUME_FILES`. Generated-file mode is preferred for
+production because it derives this list from each snapshot and supports any
+volume count.
 SourceBound stores the selected volume numbers with the paid order and submits
 one Lulu line item per selected volume in the same print job.
 
@@ -409,9 +416,7 @@ accepted submission and after an ambiguous Lulu error.
 
 ### AWS staging
 
-The same server can use PostgreSQL (`SOURCEBOUND_DATABASE_URL` or standard
-`PG*` connection variables headed by `PGHOST`) and a private S3 bucket
-(`SOURCEBOUND_S3_BUCKET` with an AWS region and credentials). Without these
-settings it runs locally with SQLite and stores PDFs in the database. See
-[the AWS staging guide](deploy/aws/README.md) for the container, Fargate stack,
-and sandbox verification.
+The server uses DynamoDB for metadata and a private S3 bucket for PDFs on AWS.
+Locally it uses DynamoDB Local and a filesystem artifact directory. Follow
+[DYNAMODB.md](DYNAMODB.md) for local setup and [the AWS staging guide](deploy/aws/README.md)
+for the Fargate stack. Existing SQL databases are not imported automatically.

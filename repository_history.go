@@ -1,17 +1,18 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"html/template"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
 //go:embed web/repository-history.html
 var repositoryHistoryHTML string
-
 var repositoryHistoryTemplate = template.Must(template.New("history").Parse(repositoryHistoryHTML))
 
 func repositoryHistoryURL(slug string) string {
@@ -27,76 +28,59 @@ func repositoryHistoryRedirectHTTP(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, repositoryHistoryURL(slug), http.StatusSeeOther)
 }
 
+type historyPrint struct {
+	URL, Status, Date, Timestamp, SHA, Branch, Edition, LicenseLabel string
+	Volumes                                                          int
+}
+
+func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, error) {
+	rows, err := jobs.store.list(ctx, "snapshot")
+	if err != nil {
+		return nil, err
+	}
+	data := struct {
+		Repository, RepositoryURL string
+		Prints                    []historyPrint
+	}{Repository: slug, RepositoryURL: "https://github.com/" + slug}
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		if !strings.EqualFold(r.Repository, slug) {
+			continue
+		}
+		label := jobFromRecord(r).licenseMessage(jobs.enforceLicense)
+		date := time.Unix(r.Created, 0)
+		data.Prints = append(data.Prints, historyPrint{"/repositories/" + r.ID, r.Status, humanTimestamp(date), date.Format(time.RFC3339), r.SHA, r.Branch, r.Options.Mode, label, len(r.Pages)})
+	}
+	return data, nil
+}
 func (jobs *repositoryJobs) repositoryHistoryHTTP(w http.ResponseWriter, r *http.Request) {
-	repositoryURL := "https://github.com/" + r.PathValue("owner") + "/" + r.PathValue("name")
-	slug, err := githubRepositorySlug(repositoryURL)
+	slug, err := githubRepositorySlug("https://github.com/" + r.PathValue("owner") + "/" + r.PathValue("name"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	rows, err := jobs.db.QueryContext(r.Context(), `
-		SELECT id, status, created_at, commit_sha, branch, edition_options, license_assessment, license_reviewed_at IS NOT NULL,
-		       (SELECT count(*) FROM repository_volumes WHERE repository_id = repository_jobs.id)
-		FROM repository_jobs WHERE lower(repository) = lower(?)
-		ORDER BY created_at DESC, rowid DESC`, slug)
+	data, err := jobs.history(r.Context(), slug)
 	if err != nil {
 		writeJobError(w, err)
 		return
 	}
-	defer rows.Close()
-	type print struct {
-		URL, Status, Date, Timestamp, SHA, Branch, Edition, LicenseLabel string
-		Volumes                                                          int
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := repositoryHistoryTemplate.Execute(w, data); err != nil {
+		log.Printf("history: %v", err)
 	}
-	data := struct {
-		Repository, RepositoryURL string
-		Prints                    []print
-	}{Repository: slug, RepositoryURL: "https://github.com/" + slug}
-	for rows.Next() {
-		var job print
-		var id, settings, assessment string
-		var reviewed bool
-		var created int64
-		if err := rows.Scan(&id, &job.Status, &created, &job.SHA, &job.Branch, &settings, &assessment, &reviewed, &job.Volumes); err != nil {
-			writeJobError(w, err)
-			return
-		}
-		var options editionOptions
-		if err := json.Unmarshal([]byte(settings), &options); err != nil {
-			writeJobError(w, err)
-			return
-		}
-		job.Edition = options.Mode
-		if job.Status == "ready" {
-			var license licenseAssessment
-			if err := json.Unmarshal([]byte(assessment), &license); err != nil {
-				writeJobError(w, err)
-				return
-			}
-			switch {
-			case reviewed:
-				job.LicenseLabel = "License reviewed"
-			case license.autoApproved():
-				job.LicenseLabel = "License automatically approved"
-			case license.Status == licenseMissing:
-				job.LicenseLabel = "No root license detected"
-			case license.Status == licenseCandidate || license.Status == licenseReview:
-				job.LicenseLabel = "License review needed"
-			default:
-				job.LicenseLabel = "License check unavailable"
-			}
-		}
-		date := time.Unix(created, 0).UTC()
-		job.URL, job.Date, job.Timestamp = "/repositories/"+id, humanTimestamp(date), date.Format(time.RFC3339)
-		data.Prints = append(data.Prints, job)
+}
+func (jobs *repositoryJobs) repositoryHistoryDataHTTP(w http.ResponseWriter, r *http.Request) {
+	slug, err := githubRepositorySlug(r.URL.Query().Get("repository"))
+	if err != nil {
+		writeAPIError(w, 400, "invalid repository")
+		return
 	}
-	if err := rows.Err(); err != nil {
+	data, err := jobs.history(r.Context(), slug)
+	if err != nil {
 		writeJobError(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := repositoryHistoryTemplate.Execute(w, data); err != nil {
-		log.Printf("render repository print history: %v", err)
-	}
+	_ = json.NewEncoder(w).Encode(data)
 }

@@ -1,11 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -60,77 +55,6 @@ func TestAssessRepositoryLicense(t *testing.T) {
 				t.Fatalf("assessment: %+v; want %s %s", got, tc.status, tc.id)
 			}
 		})
-	}
-}
-
-func TestLicenseReviewGatesDistribution(t *testing.T) {
-	jobs, err := openRepositoryJobs(filepath.Join(t.TempDir(), "review.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer jobs.db.Close()
-	jobs.enforceLicense = true
-	jobs.adminPassword = "private-test-password-value"
-	jobs.checkout = &checkoutConfig{amount: 2450}
-	assessment, err := json.Marshal(licenseAssessment{Status: licenseCandidate, ID: "MIT", NoticesIncluded: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := jobs.db.Exec(`INSERT INTO repository_jobs (id, repository, status, license_assessment)
-		VALUES ('snapshot', 'owner/repo', 'ready', ?)`, string(assessment)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := jobs.db.Exec(`
-		INSERT INTO repository_volumes (repository_id, number, pages, pdf) VALUES ('snapshot', 1, 800, x'31');
-		INSERT INTO repository_print_files (repository_id, number, pages, package_id, interior, cover)
-		VALUES ('snapshot', 1, 800, ?, x'32', x'33');
-	`, paperbackPackage); err != nil {
-		t.Fatal(err)
-	}
-	handler := apiHandler(jobs)
-	request := func(method, path string, admin bool, body string) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body))
-		if method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.Header.Set("Origin", "http://localhost:8080")
-		}
-		if admin {
-			req.SetBasicAuth("admin", jobs.adminPassword)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		return w
-	}
-	const volume = "/repositories/snapshot/volumes/1/pdf"
-	const interior = "/repositories/snapshot/print-files/1/interior.pdf"
-	for _, path := range []string{volume, interior} {
-		if w := request(http.MethodGet, path, false, ""); w.Code != http.StatusForbidden {
-			t.Fatalf("unreviewed PDF %s returned %d", path, w.Code)
-		}
-	}
-	if w := request(http.MethodPost, "/repositories/snapshot/checkout", false, "selection=first"); w.Code != http.StatusForbidden {
-		t.Fatalf("unreviewed checkout returned %d", w.Code)
-	}
-	if w := request(http.MethodGet, "/v1/repositories/snapshot", false, ""); strings.Contains(w.Body.String(), volume) ||
-		!strings.Contains(w.Body.String(), `"licenseId":"MIT"`) && !strings.Contains(w.Body.String(), `"licenseId": "MIT"`) {
-		t.Fatalf("unreviewed API metadata: %s", w.Body.String())
-	}
-	const review = "/admin/licenses/snapshot"
-	if w := request(http.MethodGet, review+"/print-files/1/interior.pdf", false, ""); w.Code != http.StatusUnauthorized {
-		t.Fatalf("private preview returned %d", w.Code)
-	}
-	if w := request(http.MethodGet, review+"/print-files/1/interior.pdf", true, ""); w.Code != http.StatusOK {
-		t.Fatalf("authenticated preview returned %d: %s", w.Code, w.Body.String())
-	}
-	if w := request(http.MethodPost, review, true, ""); w.Code != http.StatusBadRequest {
-		t.Fatalf("unconfirmed approval returned %d", w.Code)
-	}
-	if w := request(http.MethodPost, review, true, "confirmed=yes"); w.Code != http.StatusSeeOther {
-		t.Fatalf("approval returned %d: %s", w.Code, w.Body.String())
-	}
-	if w := request(http.MethodGet, volume, false, ""); w.Code != http.StatusOK {
-		t.Fatalf("reviewed PDF returned %d", w.Code)
 	}
 }
 

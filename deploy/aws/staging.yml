@@ -1,14 +1,11 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: SourceBound sandbox staging on ECS Fargate with private S3 and RDS PostgreSQL.
+Description: SourceBound sandbox staging on ECS Fargate with private S3 and DynamoDB on-demand.
 Parameters:
   VpcId:
     Type: AWS::EC2::VPC::Id
   PublicSubnets:
     Type: List<AWS::EC2::Subnet::Id>
     Description: Two public subnets in distinct Availability Zones with internet gateway routes.
-  DatabaseSubnets:
-    Type: List<AWS::EC2::Subnet::Id>
-    Description: Two private database subnets in distinct Availability Zones.
   ImageUri:
     Type: String
     Description: Immutable SourceBound image URI in ECR, preferably using a digest.
@@ -31,9 +28,6 @@ Parameters:
     Default: 2450
     MinValue: 50
     MaxValue: 99999999
-  DatabaseInstanceClass:
-    Type: String
-    Default: db.t4g.micro
 
 Conditions:
   HasSandboxSecret: !Not [!Equals [!Ref SandboxSecretArn, '']]
@@ -89,39 +83,26 @@ Resources:
           FromPort: 8080
           ToPort: 8080
           SourceSecurityGroupId: !Ref LoadBalancerSecurity
-  DatabaseSecurity:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupDescription: Permit Postgres from SourceBound tasks
-      VpcId: !Ref VpcId
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 5432
-          ToPort: 5432
-          SourceSecurityGroupId: !Ref ServiceSecurity
-  DatabaseSubnetGroup:
-    Type: AWS::RDS::DBSubnetGroup
-    Properties:
-      DBSubnetGroupDescription: Private SourceBound database subnets
-      SubnetIds: !Ref DatabaseSubnets
   Database:
-    Type: AWS::RDS::DBInstance
-    DeletionPolicy: Snapshot
-    UpdateReplacePolicy: Snapshot
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
-      Engine: postgres
-      EngineVersion: '16'
-      DBInstanceClass: !Ref DatabaseInstanceClass
-      DBName: sourcebound
-      MasterUsername: sourcebound
-      ManageMasterUserPassword: true
-      AllocatedStorage: '20'
-      StorageType: gp3
-      StorageEncrypted: true
-      BackupRetentionPeriod: 7
-      PubliclyAccessible: false
-      DBSubnetGroupName: !Ref DatabaseSubnetGroup
-      VPCSecurityGroups: [!Ref DatabaseSecurity]
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: kind, AttributeType: S}
+        - {AttributeName: created, AttributeType: N}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: by-kind
+          KeySchema:
+            - {AttributeName: kind, KeyType: HASH}
+            - {AttributeName: created, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      SSESpecification: {SSEEnabled: true}
 
   LoadBalancer:
     Type: AWS::ElasticLoadBalancingV2::LoadBalancer
@@ -178,7 +159,6 @@ Resources:
               - Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource:
-                  - !GetAtt Database.MasterUserSecret.SecretArn
                   - !If [HasSandboxSecret, !Ref SandboxSecretArn, !Ref 'AWS::NoValue']
                   - !If [HasAdminSecret, !Ref AdminSecretArn, !Ref 'AWS::NoValue']
   TaskRole:
@@ -199,6 +179,11 @@ Resources:
               - Effect: Allow
                 Action: ['s3:GetObject', 's3:PutObject']
                 Resource: !Sub '${Artifacts.Arn}/snapshots/*'
+              - Effect: Allow
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query', 'dynamodb:DescribeTable']
+                Resource:
+                  - !GetAtt Database.Arn
+                  - !Sub '${Database.Arn}/index/*'
 
   Task:
     Type: AWS::ECS::TaskDefinition
@@ -225,14 +210,8 @@ Resources:
               Value: "true"
             - Name: SOURCEBOUND_S3_BUCKET
               Value: !Ref Artifacts
-            - Name: PGHOST
-              Value: !GetAtt Database.Endpoint.Address
-            - Name: PGDATABASE
-              Value: sourcebound
-            - Name: PGSSLMODE
-              Value: verify-full
-            - Name: PGSSLROOTCERT
-              Value: /usr/local/share/rds-ca.pem
+            - Name: SOURCEBOUND_DYNAMODB_TABLE
+              Value: !Ref Database
             - Name: SOURCEBOUND_PUBLIC_URL
               Value: !Sub 'https://${Hostname}'
             - Name: SOURCEBOUND_PRINT_PRICE_CENTS
@@ -240,10 +219,6 @@ Resources:
             - Name: SOURCEBOUND_PRINT_TAX_CODE
               Value: txcd_35010000
           Secrets:
-            - Name: PGUSER
-              ValueFrom: !Sub '${Database.MasterUserSecret.SecretArn}:username::'
-            - Name: PGPASSWORD
-              ValueFrom: !Sub '${Database.MasterUserSecret.SecretArn}:password::'
             - !If
               - HasSandboxSecret
               - Name: STRIPE_SECRET_KEY

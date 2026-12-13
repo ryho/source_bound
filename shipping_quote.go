@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,12 +75,15 @@ func (jobs *repositoryJobs) quoteForPrint(ctx context.Context, job repositoryJob
 	items := make([]luluQuoteItem, 0, len(volumes))
 	for _, number := range volumes {
 		item := luluQuoteItem{Quantity: 1}
-		err := jobs.db.QueryRowContext(ctx, `
-			SELECT pages, package_id FROM repository_print_files WHERE repository_id = ? AND number = ? AND package_id = ?`,
-			job.id, number, jobs.checkout.lulu.packageID).Scan(&item.Pages, &item.PackageID)
+		record, err := jobs.store.get(ctx, "snapshot", job.id)
 		if err != nil {
 			return printQuote{}, err
 		}
+		if number < 1 || number > len(record.PrintPages) {
+			return printQuote{}, errNotFound
+		}
+		item.Pages = record.PrintPages[number-1]
+		item.PackageID = jobs.checkout.lulu.packageID
 		items = append(items, item)
 	}
 	return jobs.checkout.lulu.quote(ctx, items, address)
@@ -134,8 +137,4 @@ func dollarsToCents(value string) (int64, error) {
 		return 0, errors.New("invalid currency amount")
 	}
 	return strconv.ParseInt(dollars+cents, 10, 64)
-}
-
-func (q printQuote) storedVendorCost() sql.NullInt64 {
-	return sql.NullInt64{Int64: q.vendorCost, Valid: q.destination != ""}
 }

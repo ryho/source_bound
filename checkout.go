@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -109,7 +108,7 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusBadRequest, "The selected volumes exceed the checkout amount limit.")
 		return
 	}
-	var fulfillment sql.NullString
+	var fulfillment string
 	var quote printQuote
 	var packageID string
 	if c.lulu != nil {
@@ -117,7 +116,7 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 			writeAPIError(w, http.StatusConflict, "Lulu print files are unavailable for this snapshot.")
 			return
 		}
-		fulfillment = sql.NullString{String: "awaiting_payment", Valid: true}
+		fulfillment = "awaiting_payment"
 		if c.lulu.generatedFiles() {
 			packageID = c.lulu.packageID
 			address, err := quoteAddress(r)
@@ -137,14 +136,9 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 			}
 		}
 	}
-	selection, err := json.Marshal(volumes)
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
 	orderID := rand.Text()
-	if _, err := jobs.db.ExecContext(ctx, `INSERT INTO print_orders (id, repository_id, amount_cents, lulu_status, volumes, lulu_package, shipping_cents, quote_cost_cents, quoted_destination)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, orderID, job.id, amount, fulfillment, string(selection), packageID, quote.shipping, quote.storedVendorCost(), quote.destination); err != nil {
+	record := storedRecord{ID: orderID, Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, Cost: quote.vendorCost, Destination: quote.destination}
+	if err := jobs.store.put(ctx, &record); err != nil {
 		writeJobError(w, err)
 		return
 	}
@@ -154,9 +148,13 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusBadGateway, "Could not open Stripe Checkout. Return to the repository page and try again.")
 		return
 	}
-	if _, err := jobs.db.ExecContext(ctx, `
-		UPDATE print_orders SET stripe_session_id = ?
-		WHERE id = ? AND (stripe_session_id IS NULL OR stripe_session_id = ?)`, session.ID, orderID, session.ID); err != nil {
+	if err := jobs.store.update(ctx, "order", orderID, func(r *storedRecord) error {
+		if r.Session != "" && r.Session != session.ID {
+			return errConflict
+		}
+		r.Session = session.ID
+		return nil
+	}); err != nil {
 		writeJobError(w, err)
 		return
 	}

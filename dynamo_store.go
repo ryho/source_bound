@@ -1,0 +1,217 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+var errNotFound = errors.New("record not found")
+var errConflict = errors.New("record changed concurrently")
+
+type optionalTimestamp struct {
+	Int64 int64
+	Valid bool
+}
+
+// Each snapshot and order is an independently versioned aggregate. Payment and
+// fulfillment state share one order item, so their transitions are atomic.
+type storedRecord struct {
+	ID, Kind, Repository, Snapshot, Status, Message         string
+	Branch, SHA, CommitDate                                 string
+	Created, Finished, Lease, Attempt                       int64
+	SourceFiles, SkippedFiles                               int
+	Options                                                 editionOptions
+	Omitted                                                 []string
+	Pages, PrintPages                                       []int
+	Prefix                                                  string
+	License                                                 licenseAssessment
+	Reviewed                                                bool
+	Volumes                                                 []int
+	Amount, Shipping, Tax, Total, Cost                      int64
+	Destination, Session, LuluStatus, Package, VendorStatus string
+	Paid, LuluID, RefreshAt, ClaimUntil                     int64
+	Address                                                 luluAddress
+	Version                                                 int64 `json:"-"`
+}
+type dynamoStore struct {
+	client *dynamodb.Client
+	table  string
+}
+
+func openDynamo(ctx context.Context) (*dynamoStore, error) {
+	endpoint := os.Getenv("SOURCEBOUND_DYNAMODB_ENDPOINT")
+	opts := []func(*config.LoadOptions) error{}
+	if endpoint != "" {
+		if !strings.HasPrefix(endpoint, "http://127.0.0.1:") && !strings.HasPrefix(endpoint, "http://localhost:") {
+			return nil, errors.New("local DynamoDB endpoint must use localhost or 127.0.0.1")
+		}
+		opts = append(opts, config.WithRegion("us-east-1"), config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("local", "local", "")))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return nil, err
+	}
+	table := os.Getenv("SOURCEBOUND_DYNAMODB_TABLE")
+	if table == "" {
+		table = "sourcebound"
+	}
+	client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+		if endpoint != "" {
+			o.BaseEndpoint = aws.String(endpoint)
+		}
+	})
+	s := &dynamoStore{client: client, table: table}
+	if endpoint != "" {
+		_, err = client.CreateTable(ctx, &dynamodb.CreateTableInput{TableName: &table, BillingMode: types.BillingModePayPerRequest, AttributeDefinitions: []types.AttributeDefinition{{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS}, {AttributeName: aws.String("kind"), AttributeType: types.ScalarAttributeTypeS}, {AttributeName: aws.String("created"), AttributeType: types.ScalarAttributeTypeN}}, KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}}, GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{IndexName: aws.String("by-kind"), KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("kind"), KeyType: types.KeyTypeHash}, {AttributeName: aws.String("created"), KeyType: types.KeyTypeRange}}, Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll}}}})
+		var exists *types.ResourceInUseException
+		if err != nil && !errors.As(err, &exists) {
+			return nil, err
+		}
+		if err = dynamodb.NewTableExistsWaiter(client).Wait(ctx, &dynamodb.DescribeTableInput{TableName: &table}, 20*time.Second); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+func recordKey(kind, id string) map[string]types.AttributeValue {
+	return map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: kind + "#" + id}}
+}
+func decodeRecord(item map[string]types.AttributeValue) (storedRecord, error) {
+	var r storedRecord
+	if len(item) == 0 {
+		return r, errNotFound
+	}
+	data, ok := item["data"].(*types.AttributeValueMemberS)
+	if !ok {
+		return r, errors.New("invalid DynamoDB record")
+	}
+	err := json.Unmarshal([]byte(data.Value), &r)
+	if v, ok := item["version"].(*types.AttributeValueMemberN); ok {
+		_, _ = fmt.Sscan(v.Value, &r.Version)
+	}
+	return r, err
+}
+func (s *dynamoStore) get(ctx context.Context, kind, id string) (storedRecord, error) {
+	out, err := s.client.GetItem(ctx, &dynamodb.GetItemInput{TableName: &s.table, Key: recordKey(kind, id), ConsistentRead: aws.Bool(true)})
+	if err != nil {
+		return storedRecord{}, err
+	}
+	return decodeRecord(out.Item)
+}
+func (s *dynamoStore) put(ctx context.Context, r *storedRecord) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if len(data) > 350000 {
+		return errors.New("snapshot metadata exceeds DynamoDB item budget")
+	}
+	item := recordKey(r.Kind, r.ID)
+	item["kind"] = &types.AttributeValueMemberS{Value: r.Kind}
+	item["created"] = &types.AttributeValueMemberN{Value: fmt.Sprint(r.Created)}
+	item["data"] = &types.AttributeValueMemberS{Value: string(data)}
+	item["version"] = &types.AttributeValueMemberN{Value: fmt.Sprint(r.Version + 1)}
+	input := &dynamodb.PutItemInput{TableName: &s.table, Item: item, ConditionExpression: aws.String("attribute_not_exists(pk)")}
+	if r.Version > 0 {
+		input.ConditionExpression = aws.String("version = :v")
+		input.ExpressionAttributeValues = map[string]types.AttributeValue{":v": &types.AttributeValueMemberN{Value: fmt.Sprint(r.Version)}}
+	}
+	_, err = s.client.PutItem(ctx, input)
+	var conflict *types.ConditionalCheckFailedException
+	if errors.As(err, &conflict) {
+		return errConflict
+	}
+	if err == nil {
+		r.Version++
+	}
+	return err
+}
+func (s *dynamoStore) update(ctx context.Context, kind, id string, change func(*storedRecord) error) error {
+	for i := 0; i < 12; i++ {
+		r, err := s.get(ctx, kind, id)
+		if err != nil {
+			return err
+		}
+		if err = change(&r); err != nil {
+			return err
+		}
+		err = s.put(ctx, &r)
+		if !errors.Is(err, errConflict) {
+			return err
+		}
+	}
+	return errConflict
+}
+func (s *dynamoStore) list(ctx context.Context, kind string) ([]storedRecord, error) {
+	var records []storedRecord
+	var key map[string]types.AttributeValue
+	for {
+		out, err := s.client.Query(ctx, &dynamodb.QueryInput{TableName: &s.table, IndexName: aws.String("by-kind"), KeyConditionExpression: aws.String("kind = :k"), ExpressionAttributeValues: map[string]types.AttributeValue{":k": &types.AttributeValueMemberS{Value: kind}}, ExclusiveStartKey: key})
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range out.Items {
+			r, err := decodeRecord(item)
+			if err != nil {
+				return nil, err
+			}
+			records = append(records, r)
+		}
+		key = out.LastEvaluatedKey
+		if len(key) == 0 {
+			break
+		}
+	}
+	sort.Slice(records, func(i, j int) bool {
+		if records[i].Created == records[j].Created {
+			return records[i].ID < records[j].ID
+		}
+		return records[i].Created < records[j].Created
+	})
+	return records, nil
+}
+func (s *dynamoStore) ping(ctx context.Context) error {
+	_, err := s.client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: &s.table})
+	return err
+}
+
+type localArtifacts struct{ dir string }
+
+func (s *localArtifacts) path(key string) (string, error) {
+	if filepath.IsAbs(key) || strings.Contains(key, "..") {
+		return "", errors.New("invalid artifact key")
+	}
+	return filepath.Join(s.dir, filepath.FromSlash(key)), nil
+}
+func (s *localArtifacts) put(ctx context.Context, key string, data []byte) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, data, 0600)
+}
+func (s *localArtifacts) get(ctx context.Context, key string) ([]byte, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(p)
+}
+func (s *localArtifacts) downloadURL(ctx context.Context, key string) (string, error) {
+	return "", errors.New("local PDFs need a public HTTPS artifact origin for Lulu")
+}

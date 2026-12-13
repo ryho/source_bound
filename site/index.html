@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sourcebound</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color: #202722; background: #f3f1e9; }
+    body { max-width: 50rem; margin: 0 auto; padding: 3rem 1rem; }
+    h1 { font: 500 clamp(2.75rem, 8vw, 5.5rem)/1 Georgia, serif; color: #285442; }
+    form, section { background: #fcfbf6; border: 1px solid #d6d7c9; border-radius: .5rem; padding: 1.5rem; margin: 1rem 0; }
+    input, button { font: inherit; padding: .65rem; }
+    input { width: min(100%, 34rem); box-sizing: border-box; }
+    button { background: #285442; color: white; border: 0; border-radius: .3rem; cursor: pointer; }
+    button:disabled { opacity: .6; }
+    a { color: #285442; font-weight: 650; }
+    li { margin: .6rem 0; }
+    .muted { color: #4e5b50; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sourcebound</h1>
+    <p>Turn source code repositories into printable, recoverable books.</p>
+  </header>
+
+  <form id="lookup">
+    <label for="repository">GitHub repository URL</label><br>
+    <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
+    <button>Look up repository</button>
+    <p id="status" class="muted" role="status"></p>
+  </form>
+
+  <section id="history" hidden></section>
+
+  <script>
+    // Set window.SOURCEBOUND_API before this script if the API is hosted elsewhere.
+    const API = window.SOURCEBOUND_API || "http://127.0.0.1:8098";
+    const form = document.querySelector("#lookup");
+    const status = document.querySelector("#status");
+    const history = document.querySelector("#history");
+
+    async function json(response) {
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) throw new Error(data?.message || `Request failed (HTTP ${response.status})`);
+      return data;
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const repository = document.querySelector("#repository").value.trim();
+      const button = form.querySelector("button");
+      button.disabled = true;
+      status.textContent = "Looking up repository…";
+      try {
+        const data = await json(await fetch(API + "/v1/repositories/lookup?" + new URLSearchParams({url: repository})));
+        if (data.snapshot?.permalink) { location.href = API + data.snapshot.permalink; return; }
+        const historyData = await json(await fetch(API + "/v1/prints?" + new URLSearchParams({repository})));
+        history.hidden = false;
+        history.replaceChildren();
+        const heading = document.createElement("h2"); heading.textContent = historyData.repository + " print history"; history.append(heading);
+        const list = document.createElement("ul");
+        for (const run of historyData.prints || []) { const item = document.createElement("li"), link = document.createElement("a"); link.href = API + run.url; link.textContent = `${run.edition} edition · ${run.status}`; item.append(link); list.append(item); }
+        if (!list.children.length) history.append(document.createTextNode("No print runs yet.")); else history.append(list);
+        status.textContent = "";
+      } catch (error) { status.textContent = error.message; }
+      finally { button.disabled = false; }
+    });
+  </script>
+</body>
+</html>

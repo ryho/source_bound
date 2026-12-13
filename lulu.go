@@ -220,22 +220,20 @@ func (c *luluConfig) request(r *http.Request, status int, result any) error {
 
 func (jobs *repositoryJobs) luluOrderItems(ctx context.Context, orderID, snapshot string) ([]luluLineItem, error) {
 	c := jobs.checkout.lulu
-	var selection string
-	if err := jobs.db.QueryRowContext(ctx, `SELECT volumes FROM print_orders WHERE id = ?`, orderID).Scan(&selection); err != nil {
+	order, err := jobs.store.get(ctx, "order", orderID)
+	if err != nil {
 		return nil, err
 	}
-	var volumes []int
-	if err := json.Unmarshal([]byte(selection), &volumes); err != nil {
-		return nil, err
-	}
+	volumes := order.Volumes
 	if c.generatedFiles() {
 		if len(volumes) == 0 {
 			volumes = []int{1}
 		}
-		var prefix string
-		if err := jobs.db.QueryRowContext(ctx, `SELECT artifact_prefix FROM repository_jobs WHERE id = ?`, snapshot).Scan(&prefix); err != nil {
+		snapshotRecord, err := jobs.store.get(ctx, "snapshot", snapshot)
+		if err != nil {
 			return nil, err
 		}
+		prefix := snapshotRecord.Prefix
 		items := make([]luluLineItem, 0, len(volumes))
 		for _, number := range volumes {
 			repository, pdf, err := jobs.repositoryPrintFile(ctx, snapshot, number, false)
