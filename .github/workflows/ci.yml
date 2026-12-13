@@ -1,0 +1,30 @@
+name: SourceBound CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - name: Install PDF inspection tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Smoke test a repository print
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -o "$RUNNER_TEMP/sourcebound" .
+          SOURCEBOUND_DB="$RUNNER_TEMP/smoke.db" "$RUNNER_TEMP/sourcebound" serve 127.0.0.1:8080 >"$RUNNER_TEMP/sourcebound.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" || true; cat "$RUNNER_TEMP/sourcebound.log"' EXIT
+          curl --fail --silent --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
+          python3 scripts/smoke.py http://127.0.0.1:8080

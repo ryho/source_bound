@@ -46,11 +46,11 @@ func TestPrintCheckout(t *testing.T) {
 				r.Form.Get("line_items[0][price_data][tax_behavior]") != "exclusive" ||
 				r.Form.Get("line_items[0][price_data][product_data][tax_code]") != "txcd_35010000" ||
 				r.Form.Get("shipping_address_collection[allowed_countries][0]") != "US" ||
-				r.Form.Get("success_url") != "http://localhost:8080/repositories/snapshot?checkout=returned" {
+				r.Form.Get("success_url") != "http://localhost:8080"+orderPath(orderID) {
 				t.Fatalf("unexpected Stripe form: %v", r.Form)
 			}
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(
-				fmt.Sprintf(`{"url":%q}`, checkoutURL)))}, nil
+				fmt.Sprintf(`{"id":"cs_test_example","url":%q}`, checkoutURL)))}, nil
 		})},
 	}
 	handler := apiHandler(jobs)

@@ -4,49 +4,99 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
-	"time"
 )
 
 const luluSandbox = "https://api.sandbox.lulu.com"
+const luluShippingLevel = "MAIL"
 
 type luluConfig struct {
 	key, secret, snapshot, interiorURL, coverURL, packageID string
 	client                                                  *http.Client
+	volumeFiles                                             []luluVolumeFiles
+	artifactOrigin                                          string
+	s3Artifacts                                             bool
+}
+
+type luluVolumeFiles struct {
+	InteriorURL string `json:"interior_url"`
+	CoverURL    string `json:"cover_url"`
 }
 
 func loadLulu(client *http.Client) (*luluConfig, error) {
 	c := &luluConfig{
-		key:         os.Getenv("LULU_CLIENT_KEY"),
-		secret:      os.Getenv("LULU_CLIENT_SECRET"),
-		snapshot:    os.Getenv("SOURCEBOUND_LULU_SNAPSHOT_ID"),
-		interiorURL: os.Getenv("SOURCEBOUND_LULU_INTERIOR_URL"),
-		coverURL:    os.Getenv("SOURCEBOUND_LULU_COVER_URL"),
-		packageID:   os.Getenv("SOURCEBOUND_LULU_POD_PACKAGE_ID"),
-		client:      client,
+		key:            os.Getenv("LULU_CLIENT_KEY"),
+		secret:         os.Getenv("LULU_CLIENT_SECRET"),
+		snapshot:       os.Getenv("SOURCEBOUND_LULU_SNAPSHOT_ID"),
+		interiorURL:    os.Getenv("SOURCEBOUND_LULU_INTERIOR_URL"),
+		coverURL:       os.Getenv("SOURCEBOUND_LULU_COVER_URL"),
+		packageID:      os.Getenv("SOURCEBOUND_LULU_POD_PACKAGE_ID"),
+		client:         client,
+		artifactOrigin: strings.TrimSuffix(os.Getenv("SOURCEBOUND_LULU_ARTIFACT_ORIGIN"), "/"),
 	}
-	if c.key == "" && c.secret == "" && c.snapshot == "" && c.interiorURL == "" && c.coverURL == "" && c.packageID == "" {
+	manifest := os.Getenv("SOURCEBOUND_LULU_VOLUME_FILES")
+	if c.artifactOrigin == "" && manifest == "" && c.key == "" && c.secret == "" && c.snapshot == "" && c.interiorURL == "" && c.coverURL == "" && c.packageID == "" {
 		return nil, nil
+	}
+	c.s3Artifacts = os.Getenv("SOURCEBOUND_S3_BUCKET") != ""
+	if c.artifactOrigin != "" {
+		origin, err := url.Parse(c.artifactOrigin)
+		if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil ||
+			origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+			return nil, errors.New("SOURCEBOUND_LULU_ARTIFACT_ORIGIN requires a public HTTPS origin")
+		}
+	}
+	if c.generatedFiles() {
+		if c.key == "" || c.secret == "" || c.interiorURL != "" || c.coverURL != "" || manifest != "" ||
+			(c.packageID != "" && c.packageID != paperbackPackage) {
+			return nil, errors.New("generated Lulu files require sandbox credentials and use the Sourcebound US Letter paperback package")
+		}
+		c.packageID = paperbackPackage
+		return c, nil
 	}
 	if c.key == "" || c.secret == "" || c.snapshot == "" || c.packageID == "" {
 		return nil, errors.New("Lulu sandbox requires client credentials, a snapshot ID, and a POD package ID")
 	}
-	for _, asset := range []string{c.interiorURL, c.coverURL} {
-		u, err := url.Parse(asset)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-			return nil, errors.New("Lulu sandbox requires HTTPS interior and cover PDF URLs")
+	files := []luluVolumeFiles{{InteriorURL: c.interiorURL, CoverURL: c.coverURL}}
+	if manifest != "" {
+		if c.interiorURL != "" || c.coverURL != "" {
+			return nil, errors.New("configure either Lulu volume files or single-book PDF URLs")
+		}
+		if err := json.Unmarshal([]byte(manifest), &c.volumeFiles); err != nil || len(c.volumeFiles) < 2 {
+			return nil, errors.New("SOURCEBOUND_LULU_VOLUME_FILES requires an ordered JSON array of at least two volume file pairs")
+		}
+		files = c.volumeFiles
+	}
+	for _, pair := range files {
+		for _, asset := range []string{pair.InteriorURL, pair.CoverURL} {
+			u, err := url.Parse(asset)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+				return nil, errors.New("Lulu sandbox requires HTTPS interior and cover PDF URLs")
+			}
 		}
 	}
 	return c, nil
+}
+
+func (c *luluConfig) generatedFiles() bool {
+	return c.artifactOrigin != "" || c.s3Artifacts
+}
+
+func (c *luluConfig) supports(job repositoryJob) bool {
+	if c.generatedFiles() {
+		if job.artifactPrefix == "" && c.artifactOrigin == "" {
+			return false
+		}
+		return (c.snapshot == "" || c.snapshot == job.id) && job.printFileCount == max(1, len(job.volumePages))
+	}
+	return c.snapshot == job.id && len(c.volumeFiles) == len(job.volumePages)
 }
 
 type stripeShipping struct {
@@ -97,37 +147,19 @@ type luluPrintJob struct {
 	LineItems       []luluLineItem `json:"line_items"`
 }
 
-func (c *luluConfig) submit(ctx context.Context, orderID, repository string, pdf []byte, address luluAddress) (int64, error) {
-	if len(pdf) == 0 || address.Country != "US" || address.Name == "" || address.Street1 == "" ||
-		address.City == "" || address.State == "" || address.Postcode == "" || address.Phone == "" || address.Email == "" {
+func (c *luluConfig) submit(ctx context.Context, orderID string, items []luluLineItem, address luluAddress) (int64, error) {
+	if len(items) == 0 || !address.complete() {
 		return 0, errors.New("missing snapshot PDF or required US shipping/contact fields")
 	}
 
-	tokenRequest, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		luluSandbox+"/auth/realms/glasstree/protocol/openid-connect/token", strings.NewReader("grant_type=client_credentials"))
+	token, err := c.accessToken(ctx)
 	if err != nil {
 		return 0, err
 	}
-	tokenRequest.SetBasicAuth(c.key, c.secret)
-	tokenRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	var token struct {
-		AccessToken string `json:"access_token"`
-	}
-	if err := c.request(tokenRequest, http.StatusOK, &token); err != nil {
-		return 0, fmt.Errorf("Lulu authentication: %w", err)
-	}
-	if token.AccessToken == "" {
-		return 0, errors.New("Lulu response did not contain an access token")
-	}
 
-	item := luluLineItem{ExternalID: c.snapshot, Title: repository, Quantity: 1}
-	// Lulu uses this checksum to validate that it fetched the saved snapshot bytes.
-	item.Printable.Interior = luluPDF{URL: c.interiorURL, MD5: fmt.Sprintf("%x", md5.Sum(pdf))}
-	item.Printable.Cover = luluPDF{URL: c.coverURL}
-	item.Printable.PackageID = c.packageID
 	payload, err := json.Marshal(luluPrintJob{
-		ExternalID: orderID, ContactEmail: address.Email, ShippingLevel: "MAIL",
-		ShippingAddress: address, LineItems: []luluLineItem{item},
+		ExternalID: orderID, ContactEmail: address.Email, ShippingLevel: luluShippingLevel,
+		ShippingAddress: address, LineItems: items,
 	})
 	if err != nil {
 		return 0, err
@@ -136,7 +168,7 @@ func (c *luluConfig) submit(ctx context.Context, orderID, repository string, pdf
 	if err != nil {
 		return 0, err
 	}
-	request.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 	var job struct {
 		ID int64 `json:"id"`
@@ -148,6 +180,27 @@ func (c *luluConfig) submit(ctx context.Context, orderID, repository string, pdf
 		return 0, errors.New("Lulu response did not contain a print job ID")
 	}
 	return job.ID, nil
+}
+
+func (c *luluConfig) accessToken(ctx context.Context) (string, error) {
+	tokenRequest, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		luluSandbox+"/auth/realms/glasstree/protocol/openid-connect/token", strings.NewReader("grant_type=client_credentials"))
+	if err != nil {
+		return "", err
+	}
+	tokenRequest.SetBasicAuth(c.key, c.secret)
+	tokenRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	var token struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := c.request(tokenRequest, http.StatusOK, &token); err != nil {
+		return "", fmt.Errorf("Lulu authentication: %w", err)
+	}
+	if token.AccessToken == "" {
+		return "", errors.New("Lulu response did not contain an access token")
+	}
+	return token.AccessToken, nil
+
 }
 
 func (c *luluConfig) request(r *http.Request, status int, result any) error {
@@ -165,39 +218,91 @@ func (c *luluConfig) request(r *http.Request, status int, result any) error {
 	return nil
 }
 
-func (jobs *repositoryJobs) fulfillLulu(ctx context.Context, orderID, sessionID string, subtotal int64, address luluAddress) error {
+func (jobs *repositoryJobs) luluOrderItems(ctx context.Context, orderID, snapshot string) ([]luluLineItem, error) {
 	c := jobs.checkout.lulu
-	// Commit the claim before any network I/O. An interrupted submission stays
-	// claimed because Lulu may have accepted it before the response was lost.
-	result, err := jobs.db.ExecContext(ctx, `
-		UPDATE print_orders SET lulu_status = 'submitting'
-		WHERE id = ? AND repository_id = ? AND stripe_session_id = ? AND amount_cents = ?
-		  AND paid_at IS NOT NULL AND lulu_status = 'awaiting_payment'`, orderID, c.snapshot, sessionID, subtotal)
-	if err != nil {
-		return err
+	var selection string
+	if err := jobs.db.QueryRowContext(ctx, `SELECT volumes FROM print_orders WHERE id = ?`, orderID).Scan(&selection); err != nil {
+		return nil, err
 	}
-	claimed, err := result.RowsAffected()
-	if err != nil || claimed == 0 {
-		return err
+	var volumes []int
+	if err := json.Unmarshal([]byte(selection), &volumes); err != nil {
+		return nil, err
 	}
+	if c.generatedFiles() {
+		if len(volumes) == 0 {
+			volumes = []int{1}
+		}
+		var prefix string
+		if err := jobs.db.QueryRowContext(ctx, `SELECT artifact_prefix FROM repository_jobs WHERE id = ?`, snapshot).Scan(&prefix); err != nil {
+			return nil, err
+		}
+		items := make([]luluLineItem, 0, len(volumes))
+		for _, number := range volumes {
+			repository, pdf, err := jobs.repositoryPrintFile(ctx, snapshot, number, false)
+			if err != nil {
+				return nil, err
+			}
+			files, err := jobs.luluGeneratedFileURLs(ctx, snapshot, prefix, number)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, c.lineItem(fmt.Sprintf("%s-%d", snapshot, number),
+				fmt.Sprintf("%s · Volume %d", repository, number), files, pdf))
+		}
+		return items, nil
+	}
+	if len(volumes) == 0 {
+		if len(c.volumeFiles) != 0 {
+			return nil, errors.New("single-book Lulu files are no longer configured")
+		}
+		repository, pdf, err := jobs.pdf(ctx, c.snapshot)
+		if err != nil {
+			return nil, err
+		}
+		files := luluVolumeFiles{InteriorURL: c.interiorURL, CoverURL: c.coverURL}
+		return []luluLineItem{c.lineItem(c.snapshot, repository, files, pdf)}, nil
+	}
+	items := make([]luluLineItem, 0, len(volumes))
+	for _, number := range volumes {
+		if number < 1 || number > len(c.volumeFiles) {
+			return nil, fmt.Errorf("Lulu files unavailable for volume %d", number)
+		}
+		repository, pdf, err := jobs.volumePDF(ctx, c.snapshot, number)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, c.lineItem(fmt.Sprintf("%s-%d", c.snapshot, number),
+			fmt.Sprintf("%s · Volume %d", repository, number), c.volumeFiles[number-1], pdf))
+	}
+	return items, nil
+}
 
-	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
-	defer cancel()
-	repository, pdf, err := jobs.pdf(work, c.snapshot)
-	var jobID int64
-	if err == nil {
-		jobID, err = c.submit(work, orderID, repository, pdf, address)
+func (c *luluConfig) lineItem(id, title string, files luluVolumeFiles, pdf []byte) luluLineItem {
+	item := luluLineItem{ExternalID: id, Title: title, Quantity: 1}
+	item.Printable.Interior = luluPDF{URL: files.InteriorURL, MD5: fmt.Sprintf("%x", md5.Sum(pdf))}
+	item.Printable.Cover = luluPDF{URL: files.CoverURL}
+	item.Printable.PackageID = c.packageID
+	return item
+}
+
+func (jobs *repositoryJobs) luluGeneratedFileURLs(ctx context.Context, snapshot, prefix string, number int) (luluVolumeFiles, error) {
+	var files luluVolumeFiles
+	if prefix == "" {
+		origin := jobs.checkout.lulu.artifactOrigin
+		if origin == "" {
+			return files, errors.New("no public origin configured for the saved print files")
+		}
+		base := origin + printFilePath(snapshot, number)
+		return luluVolumeFiles{InteriorURL: base + "/interior.pdf", CoverURL: base + "/cover.pdf"}, nil
 	}
-	status := "submitted"
-	var savedID sql.NullInt64
-	if err == nil {
-		savedID = sql.NullInt64{Int64: jobID, Valid: true}
-	} else {
-		status = "needs_review"
-		log.Printf("Lulu sandbox order %s needs review: %v", orderID, err)
+	if jobs.artifacts == nil {
+		return files, errors.New("S3 storage must be configured to fulfill this order")
 	}
-	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancelSave()
-	_, err = jobs.db.ExecContext(save, `UPDATE print_orders SET lulu_status = ?, lulu_job_id = ? WHERE id = ?`, status, savedID, orderID)
-	return err
+	var err error
+	files.InteriorURL, err = jobs.artifacts.downloadURL(ctx, artifactKey(prefix, number, "interior"))
+	if err != nil {
+		return files, err
+	}
+	files.CoverURL, err = jobs.artifacts.downloadURL(ctx, artifactKey(prefix, number, "cover"))
+	return files, err
 }

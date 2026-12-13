@@ -46,8 +46,8 @@ GitHub repository, render a source file, or recover a scan.
 ### GitHub repositories
 
 Paste a public repository URL such as `https://github.com/octocat/Hello-World`.
-Choose **Look up repository** to see GitHub's current default-branch SHA and
-open a saved snapshot if one exists. Choose **Take snapshot** to queue the
+Choose **Look up repository** to open its print history, which lists every
+local print run for the repository and shows GitHub's current default-branch SHA. Choose **Take snapshot** to queue the
 displayed commit and open its permalink. If the branch moved since lookup,
 look it up again to review the new SHA. A background worker downloads that exact SHA
 and renders the text files in path order. The PDF opens with a cover,
@@ -57,7 +57,7 @@ SHA, and commit date. Each submission gets its own permalink and snapshot.
 Earlier PDFs remain available through the same links.
 
 New repository books use the compact SB3 layout, with 56 rows of 96 cells
-per source page. Each book has one calibration page, and the contents list
+per source page. Each volume has a calibration page, and the contents list
 one SHA-256 per file. For recovery, scan the calibration page and every page
 of the file at 300 DPI in grayscale. Use the file's SHA from the contents.
 
@@ -66,7 +66,8 @@ of the file at 300 DPI in grayscale. Use the file's SHA from the contents.
 ```
 
 The command orders the scans by their printed part numbers and verifies the
-complete file before writing it. The web scan form and the `recover` command
+complete file before writing it. If a file spans volumes, pass all of its source
+page scans together using a calibration scan from any volume. The web scan form and the `recover` command
 handle SB1 and SB2 scans.
 
 SQLite stores the queue and finished PDFs in `sourcebound.db` in the working
@@ -79,6 +80,30 @@ of combined text and 32,768 source pages. Archives may be
 up to 32 MiB compressed and 64 MiB unpacked. The detail page reports skipped
 entries and any processing error.
 
+### License checks
+
+New snapshots store a license assessment from their exact GitHub commit.
+Every volume includes a license and notices appendix, with root license
+and notice files, standalone terms for included directories, and common
+file-level copyright and SPDX notices. The appendix also appears in the
+production interior and counts toward the 800-page limit. The original
+file listings still retain their in-file notices.
+
+Clean **Unlicense** and **0BSD** snapshots can be approved automatically when
+SourceBound matches the entire root license, finds no separate licensing
+flags, and generates the appendix. **MIT**, **BSD-2-Clause**,
+**BSD-3-Clause**, and **Apache-2.0** are eligible for manual review. Missing,
+unfamiliar, mixed, or separately licensed material stays on hold when
+enforcement is enabled. Detection does not establish ownership or permission.
+
+Local usage shows the assessment and keeps development downloads available.
+Set `SOURCEBOUND_ENFORCE_LICENSE=true` to hold public downloads, checkout,
+and fulfillment for snapshots without automatic or manual approval. AWS
+staging enables this setting. With `SOURCEBOUND_ADMIN_PASSWORD` set, sign
+in as `admin` at `/admin/licenses` to inspect and review an eligible snapshot.
+Regenerate older snapshots to get the per-volume appendix and qualify for
+automatic approval. [GitHub licensing guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)
+
 New snapshots default to **Source edition**. It keeps runtime source, root build
 manifests and exact local paths quoted in them, and reader-facing files such as
 the README and license. It omits conventional test and fixture paths, CI,
@@ -86,8 +111,15 @@ contributor tooling, vendor trees, build output, root changelogs, and
 supplementary docs.
 Unfamiliar paths are retained. Choose **Full repository** to print all eligible
 text files, or give exact include and exclude paths in **Customize included
-files**. The permalink shows omitted files and their reasons. Source edition
-does not enforce an 800-page target.
+files**. The permalink shows omitted files and their reasons.
+
+New snapshots exceeding 800 interior pages are split into numbered US Letter
+volumes. Each volume includes its own front matter and counts those pages
+toward the limit. The snapshot page lists every volume download, and the API
+returns their page counts and URLs in `volumes`. Existing snapshots keep their
+original PDFs. Test print checkout lets you buy volume 1, all volumes, or an
+exact selection at the configured price per volume.
+[Lulu paperback limits](https://www.lulu.com/print-api/products)
 
 API submissions use `edition` (`source` or `full`), with optional
 `includePaths` and `excludePaths` arrays for a source edition.
@@ -195,7 +227,7 @@ repository pages:
   `checkout.session.async_payment_succeeded`. For local testing, run the Stripe
   CLI listener below and use the signing secret it prints.
 - `SOURCEBOUND_PUBLIC_URL` — the app's origin, such as `http://127.0.0.1:8080`.
-- `SOURCEBOUND_PRINT_PRICE_CENTS` — the flat USD test price in cents, before tax.
+- `SOURCEBOUND_PRINT_PRICE_CENTS` — the flat USD test price per volume in cents, before tax.
 - `SOURCEBOUND_PRINT_TAX_CODE` — set to your confirmed Stripe product tax code to
   enable automatic tax. Stripe lists `txcd_35010000` for bound physical books.
   Set the sandbox head-office address and add a test registration for the
@@ -217,6 +249,27 @@ copy to Lulu sandbox. Lulu receives the SourceBound order ID as its external
 ID. A replay for the same order cannot claim it again, even from another
 server process using the same SQLite database. Without the Lulu settings,
 Stripe checkout still records test payments.
+
+#### Use generated Lulu print files
+
+New snapshots store a separate US Letter production interior and matching
+full-wrap cover for each volume. Open **Download production PDFs** on the
+snapshot page to inspect them. Production interiors include 0.125-inch bleed
+and pad to a multiple of four pages between 32 and 800. The regular download
+remains at trim size for home printing and scanning.
+
+For a public HTTPS deployment, set `SOURCEBOUND_LULU_ARTIFACT_ORIGIN` to the
+origin that serves the snapshot's print-file URLs. With the Stripe and Lulu
+sandbox credentials set, this mode uses those stored files and the US Letter
+black-and-white, white-paper, matte paperback package. Leave the manual
+interior, cover and volume-file settings unset. Optionally set
+`SOURCEBOUND_LULU_SNAPSHOT_ID` to restrict sandbox ordering to one snapshot.
+Use a new snapshot for a repository printed before production file generation
+was added. The public origin must stay reachable while Lulu fetches the files.
+
+This app still uses the Lulu sandbox. Validate the generated PDFs with Lulu,
+then order and scan a physical proof before enabling live checkout.
+[Lulu print file specifications](https://help.api.lulu.com/en/support/solutions/articles/64000254609-pdf-creation-settings)
 
 #### Verify a sandbox order locally
 
@@ -262,8 +315,10 @@ Stripe checkout still records test payments.
 4. Open the saved snapshot, choose **Test print checkout**, and pay with
    Stripe's `4242 4242 4242 4242` test card, a future expiration date, and any
    three-digit CVC. Supply test US shipping, email, and phone details. Copy the
-   paid Checkout event ID (`evt_…`) from the listener. In another terminal,
-   query the same SQLite file (requires the `sqlite3` CLI).
+   paid Checkout event ID (`evt_…`) from the listener. Stripe redirects to an
+   order status page. The webhook stores payment and queues fulfillment;
+   the worker submits the Lulu job and updates the page separately.
+   In another terminal, you can inspect SQLite directly.
 
    ```sh
    sqlite3 -header -column sourcebound-sandbox.db '
@@ -306,6 +361,14 @@ Stripe checkout still records test payments.
    Expect HTTP 204, the same SQLite job ID, and one Lulu job with that external
    ID. Keep the same database for the original delivery and the replay.
 
+For a multi-volume Lulu sandbox trial, replace the two single-book PDF URL
+settings with `SOURCEBOUND_LULU_VOLUME_FILES`. Set it to an ordered JSON array
+with one object per volume, starting at volume 1. Each object has an
+`interior_url` and a `cover_url`. The POD package applies to all volumes.
+Checkout appears when the file list covers the configured snapshot's set.
+SourceBound stores the selected volume numbers with the paid order and submits
+one Lulu line item per selected volume in the same print job.
+
 If the order shows `needs_review`, check the app log and search the Lulu
 sandbox for the SourceBound order ID. If it stays `submitting` after an
 interruption, check Lulu and reconcile the result before placing another
@@ -313,6 +376,42 @@ order. An API timeout or lost response can leave Lulu with an accepted job.
 SourceBound keeps the claim in either state so that webhook delivery cannot
 create a second job.
 
+With generated print files, enter a US shipping address on the snapshot page
+before opening Checkout. SourceBound quotes the selected volumes using Lulu
+MAIL, adds the pre-tax shipping amount to Stripe Checkout, and records the
+Lulu total for reconciliation. Use the same address on Stripe. A changed
+destination or missing shipping details holds the paid order for review.
+The manual sandbox PDF configuration still uses the flat test price.
+
+Set `SOURCEBOUND_ADMIN_PASSWORD` to a strong password of at least 20
+characters to enable `/admin/orders`. Sign in as `admin` over HTTPS in staging
+or on localhost. The view shows recent paid orders and prioritizes those
+with fulfillment issues. **Look for an existing Lulu job** reads Lulu by
+SourceBound order reference and links a unique match. It never submits a
+replacement. If the worker stops during an outbound submission, an expired
+claim is held for review while unclaimed orders remain in the queue.
+
+Run the smoke test against a local or staging server with Python 3 and
+`pdfinfo` installed:
+
+```sh
+python3 scripts/smoke.py http://127.0.0.1:8080
+```
+
+It renders `youtube-dl`, checks its print history, and inspects every volume's
+preview, interior and cover. Add `--checkout` with your sandbox key loaded to
+verify volumes 2 and 4 in an unpaid Stripe session. CI runs the PDF and history
+smoke test without Stripe or Lulu credentials.
+
 Run `go test ./...` for automated coverage with mocked Stripe and Lulu HTTP
 responses. The tests exercise concurrent and later webhook replays after an
 accepted submission and after an ambiguous Lulu error.
+
+### AWS staging
+
+The same server can use PostgreSQL (`SOURCEBOUND_DATABASE_URL` or standard
+`PG*` connection variables headed by `PGHOST`) and a private S3 bucket
+(`SOURCEBOUND_S3_BUCKET` with an AWS region and credentials). Without these
+settings it runs locally with SQLite and stores PDFs in the database. See
+[the AWS staging guide](deploy/aws/README.md) for the container, Fargate stack,
+and sandbox verification.

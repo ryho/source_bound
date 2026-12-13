@@ -34,18 +34,37 @@ const (
 var indexHTML []byte
 
 func serve(address string) error {
-	filename := os.Getenv("SOURCEBOUND_DB")
-	if filename == "" {
-		filename = "sourcebound.db"
+	startup, cancelStartup := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelStartup()
+	var jobs *repositoryJobs
+	var err error
+	if dsn := os.Getenv("SOURCEBOUND_DATABASE_URL"); dsn != "" || os.Getenv("PGHOST") != "" {
+		jobs, err = openPostgresRepositoryJobs(startup, dsn)
+	} else {
+		filename := os.Getenv("SOURCEBOUND_DB")
+		if filename == "" {
+			filename = "sourcebound.db"
+		}
+		jobs, err = openRepositoryJobs(filename)
 	}
-	jobs, err := openRepositoryJobs(filename)
 	if err != nil {
 		return err
 	}
 	defer jobs.db.Close()
+	if bucket := os.Getenv("SOURCEBOUND_S3_BUCKET"); bucket != "" {
+		jobs.artifacts, err = openS3Artifacts(startup, bucket)
+		if err != nil {
+			return err
+		}
+	}
 	jobs.checkout, err = loadCheckout()
 	if err != nil {
 		return err
+	}
+	jobs.enforceLicense = os.Getenv("SOURCEBOUND_ENFORCE_LICENSE") == "true"
+	jobs.adminPassword = os.Getenv("SOURCEBOUND_ADMIN_PASSWORD")
+	if jobs.adminPassword != "" && !adminPasswordValid(jobs.adminPassword) {
+		return errors.New("SOURCEBOUND_ADMIN_PASSWORD must have at least 20 characters")
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -58,6 +77,15 @@ func serve(address string) error {
 		defer close(workerDone)
 		jobs.run(ctx, githubArchiveClient())
 	}()
+
+	var fulfillmentDone chan struct{}
+	if jobs.checkout != nil && jobs.checkout.lulu != nil {
+		fulfillmentDone = make(chan struct{})
+		go func() {
+			defer close(fulfillmentDone)
+			jobs.runFulfillment(ctx)
+		}()
+	}
 
 	server := &http.Server{
 		Addr:              address,
@@ -81,6 +109,9 @@ func serve(address string) error {
 	stop()
 	<-shutdownDone
 	<-workerDone
+	if fulfillmentDone != nil {
+		<-fulfillmentDone
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -96,6 +127,15 @@ func apiHandler(jobs *repositoryJobs) http.Handler {
 	mux.HandleFunc("POST /v1/render", renderHTTP)
 	mux.HandleFunc("POST /v1/recover", recoverHTTP)
 	if jobs != nil {
+		mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := jobs.db.PingContext(ctx); err != nil {
+				http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 		jobs.routes(mux)
 	}
 	return mux

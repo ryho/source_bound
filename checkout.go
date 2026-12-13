@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -89,40 +90,124 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusConflict, "The PDF needs to be ready before checkout.")
 		return
 	}
+	if !job.canDistribute(jobs.enforceLicense) {
+		writeAPIError(w, http.StatusForbidden, "This snapshot needs a license review before checkout.")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxMetadataBytes)
+	if err := r.ParseForm(); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "Invalid checkout form.")
+		return
+	}
+	volumes, err := checkoutVolumes(r.PostForm, len(job.volumePages))
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	amount := c.amount * int64(max(1, len(volumes)))
+	if amount > 99999999 {
+		writeAPIError(w, http.StatusBadRequest, "The selected volumes exceed the checkout amount limit.")
+		return
+	}
 	var fulfillment sql.NullString
+	var quote printQuote
+	var packageID string
 	if c.lulu != nil {
-		if job.id != c.lulu.snapshot {
-			writeAPIError(w, http.StatusConflict, "This snapshot is outside the Lulu sandbox trial.")
+		if !c.lulu.supports(job) {
+			writeAPIError(w, http.StatusConflict, "Lulu print files are unavailable for this snapshot.")
 			return
 		}
 		fulfillment = sql.NullString{String: "awaiting_payment", Valid: true}
+		if c.lulu.generatedFiles() {
+			packageID = c.lulu.packageID
+			address, err := quoteAddress(r)
+			if err != nil {
+				writeAPIError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			quote, err = jobs.quoteForPrint(ctx, job, volumes, address)
+			if err != nil {
+				log.Printf("quote Lulu shipping for snapshot %s: %v", job.id, err)
+				writeAPIError(w, http.StatusBadGateway, "Could not quote standard shipping. Check the address and try again.")
+				return
+			}
+			if quote.shipping > 99999999-amount {
+				writeAPIError(w, http.StatusBadRequest, "The order exceeds the checkout amount limit.")
+				return
+			}
+		}
 	}
-	orderID := rand.Text()
-	if _, err := jobs.db.ExecContext(ctx, `INSERT INTO print_orders (id, repository_id, amount_cents, lulu_status) VALUES (?, ?, ?, ?)`, orderID, job.id, c.amount, fulfillment); err != nil {
+	selection, err := json.Marshal(volumes)
+	if err != nil {
 		writeJobError(w, err)
 		return
 	}
-	sessionURL, err := c.createSession(ctx, job, orderID)
+	orderID := rand.Text()
+	if _, err := jobs.db.ExecContext(ctx, `INSERT INTO print_orders (id, repository_id, amount_cents, lulu_status, volumes, lulu_package, shipping_cents, quote_cost_cents, quoted_destination)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, orderID, job.id, amount, fulfillment, string(selection), packageID, quote.shipping, quote.storedVendorCost(), quote.destination); err != nil {
+		writeJobError(w, err)
+		return
+	}
+	session, err := c.createSession(ctx, job, orderID, volumes, quote)
 	if err != nil {
 		log.Printf("create Stripe Checkout Session for order %s: %v", orderID, err)
 		writeAPIError(w, http.StatusBadGateway, "Could not open Stripe Checkout. Return to the repository page and try again.")
 		return
 	}
-	http.Redirect(w, r, sessionURL, http.StatusSeeOther)
+	if _, err := jobs.db.ExecContext(ctx, `
+		UPDATE print_orders SET stripe_session_id = ?
+		WHERE id = ? AND (stripe_session_id IS NULL OR stripe_session_id = ?)`, session.ID, orderID, session.ID); err != nil {
+		writeJobError(w, err)
+		return
+	}
+	http.Redirect(w, r, session.URL, http.StatusSeeOther)
 }
 
-func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, orderID string) (string, error) {
+func checkoutVolumes(form url.Values, count int) ([]int, error) {
+	if count == 0 {
+		return []int{}, nil
+	}
+	switch form.Get("selection") {
+	case "first":
+		return []int{1}, nil
+	case "all":
+		volumes := make([]int, count)
+		for i := range volumes {
+			volumes[i] = i + 1
+		}
+		return volumes, nil
+	case "selected":
+		values := form["volume"]
+		if len(values) == 0 || len(values) > count {
+			break
+		}
+		volumes := make([]int, 0, len(values))
+		for _, value := range values {
+			number, err := strconv.Atoi(value)
+			if err != nil || number < 1 || number > count || slices.Contains(volumes, number) {
+				return nil, errors.New("Invalid volume selection.")
+			}
+			volumes = append(volumes, number)
+		}
+		slices.Sort(volumes)
+		return volumes, nil
+	}
+	return nil, errors.New("Choose at least one volume.")
+}
+
+type stripeCheckoutSession struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, orderID string, volumes []int, quote printQuote) (stripeCheckoutSession, error) {
 	page := c.origin + job.apiMessage().GetPermalink()
 	values := url.Values{
 		"mode":                {"payment"},
 		"client_reference_id": {orderID},
-		"success_url":         {page + "?checkout=returned"},
+		"success_url":         {c.origin + orderPath(orderID)},
 		"cancel_url":          {page + "?checkout=cancelled"},
 		"shipping_address_collection[allowed_countries][0]": {"US"},
-		"line_items[0][quantity]":                           {"1"},
-		"line_items[0][price_data][currency]":               {"usd"},
-		"line_items[0][price_data][unit_amount]":            {strconv.FormatInt(c.amount, 10)},
-		"line_items[0][price_data][product_data][name]":     {"Printed copy of " + job.repository},
 		"adaptive_pricing[enabled]":                         {"false"},
 	}
 	if c.lulu != nil {
@@ -130,19 +215,44 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 	}
 	if c.taxCode != "" {
 		values.Set("automatic_tax[enabled]", "true")
-		values.Set("line_items[0][price_data][tax_behavior]", "exclusive")
-		values.Set("line_items[0][price_data][product_data][tax_code]", c.taxCode)
+	}
+	if quote.destination != "" {
+		const rate = "shipping_options[0][shipping_rate_data]"
+		values.Set(rate+"[display_name]", "Standard shipping")
+		values.Set(rate+"[type]", "fixed_amount")
+		values.Set(rate+"[fixed_amount][currency]", "usd")
+		values.Set(rate+"[fixed_amount][amount]", strconv.FormatInt(quote.shipping, 10))
+		if c.taxCode != "" {
+			values.Set(rate+"[tax_behavior]", "exclusive")
+			values.Set(rate+"[tax_code]", "txcd_92010001")
+		}
+		values.Set("custom_text[shipping_address][message]", "Use the same shipping address you entered for the quote.")
+	}
+	for i := range max(1, len(volumes)) {
+		line := fmt.Sprintf("line_items[%d]", i)
+		title := "Printed copy of " + job.repository
+		if len(volumes) > 0 {
+			title += fmt.Sprintf(" · Volume %d", volumes[i])
+		}
+		values.Set(line+"[quantity]", "1")
+		values.Set(line+"[price_data][currency]", "usd")
+		values.Set(line+"[price_data][unit_amount]", strconv.FormatInt(c.amount, 10))
+		values.Set(line+"[price_data][product_data][name]", title)
+		if c.taxCode != "" {
+			values.Set(line+"[price_data][tax_behavior]", "exclusive")
+			values.Set(line+"[price_data][product_data][tax_code]", c.taxCode)
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.stripe.com/v1/checkout/sessions", strings.NewReader(values.Encode()))
 	if err != nil {
-		return "", err
+		return stripeCheckoutSession{}, err
 	}
 	req.SetBasicAuth(c.key, "")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Idempotency-Key", orderID)
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return "", err
+		return stripeCheckoutSession{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -154,22 +264,20 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 			} `json:"error"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&failure); err != nil {
-			return "", fmt.Errorf("Stripe returned HTTP %d (request %q)", resp.StatusCode, resp.Header.Get("Request-Id"))
+			return stripeCheckoutSession{}, fmt.Errorf("Stripe returned HTTP %d (request %q)", resp.StatusCode, resp.Header.Get("Request-Id"))
 		}
-		return "", fmt.Errorf("Stripe returned HTTP %d (request %q, type %q, code %q, parameter %q)",
+		return stripeCheckoutSession{}, fmt.Errorf("Stripe returned HTTP %d (request %q, type %q, code %q, parameter %q)",
 			resp.StatusCode, resp.Header.Get("Request-Id"), failure.Error.Type, failure.Error.Code, failure.Error.Param)
 	}
-	var session struct {
-		URL string `json:"url"`
-	}
+	var session stripeCheckoutSession
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&session); err != nil {
-		return "", err
+		return stripeCheckoutSession{}, err
 	}
 	target, err := url.Parse(session.URL)
-	if err != nil || target.Scheme != "https" || target.Host != "checkout.stripe.com" || target.User != nil {
-		return "", errors.New("Stripe returned an invalid checkout URL")
+	if err != nil || !strings.HasPrefix(session.ID, "cs_test_") || target.Scheme != "https" || target.Host != "checkout.stripe.com" || target.User != nil {
+		return stripeCheckoutSession{}, errors.New("Stripe returned an invalid checkout URL")
 	}
-	return session.URL, nil
+	return session, nil
 }
 
 func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Request) {
@@ -213,37 +321,27 @@ func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Req
 	if !event.Live && (event.Type == "checkout.session.completed" || event.Type == "checkout.session.async_payment_succeeded") &&
 		session.PaymentStatus == "paid" && session.Currency == "usd" && strings.HasPrefix(session.ID, "cs_test_") && session.OrderID != "" {
 		details := session.Details
-		// The checkout has one tax-exclusive item and no separate shipping charge
-		// or discounts. Compare by subtraction to avoid overflowing on invalid totals.
-		if details == nil || details.Shipping != 0 || details.Discount != 0 || details.Tax < 0 ||
-			session.Subtotal <= 0 || session.Total < session.Subtotal || session.Total-session.Subtotal != details.Tax {
+		if details == nil || details.Shipping < 0 || details.Discount != 0 || details.Tax < 0 ||
+			session.Subtotal <= 0 || session.Total < session.Subtotal || session.Total-session.Subtotal < details.Shipping ||
+			session.Total-session.Subtotal-details.Shipping != details.Tax {
 			writeAPIError(w, http.StatusBadRequest, "Unexpected Stripe Checkout totals.")
 			return
 		}
-		_, err := jobs.db.ExecContext(r.Context(), `
-			UPDATE print_orders SET paid_at = unixepoch(), stripe_session_id = ?, tax_cents = ?, total_cents = ?
-			WHERE id = ? AND amount_cents = ? AND paid_at IS NULL`,
-			session.ID, details.Tax, session.Total, session.OrderID, session.Subtotal)
-		if err != nil {
+		shipping := session.Shipping
+		if session.Collected != nil && session.Collected.Shipping != nil {
+			shipping = session.Collected.Shipping
+		}
+		address := luluAddress{Email: session.Customer.Email, Phone: session.Customer.Phone}
+		if shipping != nil {
+			address.Name = shipping.Name
+			address.Street1, address.Street2 = shipping.Address.Line1, shipping.Address.Line2
+			address.City, address.State = shipping.Address.City, shipping.Address.State
+			address.Country, address.Postcode = shipping.Address.Country, shipping.Address.PostalCode
+		}
+		if err := jobs.recordPayment(r.Context(), session.OrderID, session.ID, session.Subtotal,
+			details.Shipping, details.Tax, session.Total, address); err != nil {
 			writeJobError(w, err)
 			return
-		}
-		if jobs.checkout.lulu != nil {
-			shipping := session.Shipping
-			if session.Collected != nil && session.Collected.Shipping != nil {
-				shipping = session.Collected.Shipping
-			}
-			address := luluAddress{Email: session.Customer.Email, Phone: session.Customer.Phone}
-			if shipping != nil {
-				address.Name = shipping.Name
-				address.Street1, address.Street2 = shipping.Address.Line1, shipping.Address.Line2
-				address.City, address.State = shipping.Address.City, shipping.Address.State
-				address.Country, address.Postcode = shipping.Address.Country, shipping.Address.PostalCode
-			}
-			if err := jobs.fulfillLulu(r.Context(), session.OrderID, session.ID, session.Subtotal, address); err != nil {
-				writeJobError(w, err)
-				return
-			}
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)

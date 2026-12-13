@@ -63,24 +63,82 @@
       color: white;
       text-decoration: none;
     }
-    form.checkout { display: inline-block; }
+    form.checkout { margin-top: .75rem; }
+    .checkout fieldset { border: 1px solid #d6d7c9; border-radius: .3rem; margin: .75rem 0 0; }
+    .shipping-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem; }
+    .shipping-fields input { display: block; width: 100%; box-sizing: border-box; font: inherit; }
+    .checkout-options { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
     button.download { font: inherit; font-weight: 650; cursor: pointer; }
     .download:hover { background: #1d4032; }
   </style>
 </head>
 <body>
   <main>
-    <nav><a href="/">Sourcebound</a></nav>
+    <nav><a href="/">Sourcebound</a> · <a href="{{.HistoryURL}}">Print history</a></nav>
     <article>
       <h1>{{.Repository}}</h1>
       <a href="{{.RepositoryUrl}}">View on GitHub</a>
       <section aria-label="Job status">
         {{if eq .Status "ready"}}
-          <h2>PDF ready</h2>
-          <a class="download" href="{{.PdfUrl}}">Download PDF</a>
+          {{if .Volumes}}
+            <h2>{{len .Volumes}} volumes ready</h2>
+            <ul>
+              {{range .Volumes}}
+                <li>{{if .PdfUrl}}<a href="{{.PdfUrl}}">Download volume {{.Number}}</a>{{else}}Volume {{.Number}}{{end}} · {{.Pages}} pages</li>
+              {{end}}
+            </ul>
+          {{else}}
+            <h2>PDF ready</h2>
+            {{if .PdfUrl}}<a class="download" href="{{.PdfUrl}}">Download PDF</a>{{end}}
+          {{end}}
+          <section aria-label="License">
+            <h2>License{{if .LicenseId}} · {{.LicenseId}}{{end}}</h2>
+            <p>{{.LicenseMessage}}</p>
+          </section>
+          {{if .PrintFiles}}
+            <details>
+              <summary>Download production PDFs</summary>
+              <ul>
+                {{range .PrintFiles}}
+                  <li>Volume {{.Number}} · <a href="{{.Interior}}">Interior</a> · <a href="{{.Cover}}">Cover</a></li>
+                {{end}}
+              </ul>
+            </details>
+          {{end}}
           {{if .CheckoutPrice}}
             <form class="checkout" method="post" action="{{.Permalink}}/checkout">
-              <button class="download" type="submit">Test print checkout · {{.CheckoutPrice}}</button>
+              {{if .QuoteShipping}}
+                <fieldset>
+                  <legend>US shipping address for your quote</legend>
+                  <p>Use the same shipping address on Stripe. Checkout shows the shipping cost before you pay.</p>
+                  <div class="shipping-fields">
+                    <label>Name <input name="shipping_name" autocomplete="name" maxlength="100" required></label>
+                    <label>Phone <input name="shipping_phone" type="tel" autocomplete="tel" maxlength="25" required></label>
+                    <label>Address <input name="shipping_line1" autocomplete="address-line1" maxlength="150" required></label>
+                    <label>Apartment or unit <input name="shipping_line2" autocomplete="address-line2" maxlength="150"></label>
+                    <label>City <input name="shipping_city" autocomplete="address-level2" maxlength="100" required></label>
+                    <label>State abbreviation <input name="shipping_state" autocomplete="address-level1" maxlength="2" pattern="[A-Za-z]{2}" required></label>
+                    <label>ZIP code <input name="shipping_zip" autocomplete="postal-code" maxlength="10" pattern="[0-9]{5}(-[0-9]{4})?" required></label>
+                  </div>
+                </fieldset>
+              {{end}}
+              {{if .Volumes}}
+                <h2>Test print checkout</h2>
+                <p>{{.CheckoutPrice}} per volume before tax</p>
+                <button class="download" type="submit" name="selection" value="first">Buy volume 1</button>
+                <button class="download" type="submit" name="selection" value="all">Buy all {{len .Volumes}} volumes</button>
+                <fieldset>
+                  <legend>Choose specific volumes</legend>
+                  <div class="checkout-options">
+                    {{range .Volumes}}
+                      <label><input type="checkbox" name="volume" value="{{.Number}}"> Volume {{.Number}}</label>
+                    {{end}}
+                  </div>
+                  <button class="download" type="submit" name="selection" value="selected">Buy selected volumes</button>
+                </fieldset>
+              {{else}}
+                <button class="download" type="submit">Test print checkout · {{.CheckoutPrice}}</button>
+              {{end}}
             </form>
             {{if .CheckoutNotice}}<p role="status">{{.CheckoutNotice}}</p>{{end}}
           {{end}}

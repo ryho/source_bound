@@ -18,6 +18,7 @@ import (
 )
 
 func TestLuluSandboxCheckout(t *testing.T) {
+	t.Setenv("SOURCEBOUND_LULU_ARTIFACT_ORIGIN", "")
 	for _, response := range []struct {
 		name   string
 		code   int
@@ -49,7 +50,7 @@ func TestLuluSandboxCheckout(t *testing.T) {
 					if r.Form.Get("phone_number_collection[enabled]") != "true" {
 						t.Error("Stripe Checkout did not collect a shipping phone number")
 					}
-					body = `{"url":"https://checkout.stripe.com/c/pay/cs_test_lulu"}`
+					body = `{"id":"cs_test_lulu","url":"https://checkout.stripe.com/c/pay/cs_test_lulu"}`
 				case luluSandbox + "/auth/realms/glasstree/protocol/openid-connect/token":
 					tokenCalls.Add(1)
 					key, secret, ok := r.BasicAuth()
@@ -167,12 +168,15 @@ func TestLuluSandboxCheckout(t *testing.T) {
 			}
 			reopened := open()
 			replayHandler := apiHandler(reopened)
-			done := make(chan int, 1)
-			go func() { done <- sendEvent(handler, "paid", true) }()
+			if code := sendEvent(handler, "paid", true); code != http.StatusNoContent || tokenCalls.Load() != 0 {
+				t.Fatalf("paid webhook returned %d or contacted Lulu before the worker", code)
+			}
+			done := make(chan error, 1)
+			go func() { done <- jobs.fulfillNext(t.Context()) }()
 			select {
 			case <-started:
-			case code := <-done:
-				t.Fatalf("first paid webhook returned %d before submitting to Lulu", code)
+			case err := <-done:
+				t.Fatalf("fulfillment returned before submitting to Lulu: %v", err)
 			case <-time.After(5 * time.Second):
 				close(release)
 				t.Fatal("timed out waiting for Lulu request")
@@ -180,9 +184,10 @@ func TestLuluSandboxCheckout(t *testing.T) {
 
 			// Use a second DB connection while the first outbound request is in flight.
 			code := sendEvent(replayHandler, "paid", true)
+			concurrentErr := reopened.fulfillNext(t.Context())
 			close(release)
-			if original := <-done; original != http.StatusNoContent || code != http.StatusNoContent {
-				t.Fatalf("paid webhook returned %d, concurrent replay returned %d", original, code)
+			if original := <-done; original != nil || concurrentErr != nil || code != http.StatusNoContent {
+				t.Fatalf("fulfillment returned %v, concurrent worker %v, replay %d", original, concurrentErr, code)
 			}
 			if err := jobs.db.Close(); err != nil {
 				t.Fatal(err)
@@ -203,5 +208,162 @@ func TestLuluSandboxCheckout(t *testing.T) {
 				t.Fatalf("stored Lulu status %q and ID %+v, want %q and %+v", status, jobID, response.status, response.jobID)
 			}
 		})
+	}
+}
+
+func TestVolumeCheckoutSelection(t *testing.T) {
+	t.Setenv("SOURCEBOUND_LULU_ARTIFACT_ORIGIN", "")
+	const secret = "whsec_volume_test"
+	jobs, err := openRepositoryJobs(filepath.Join(t.TempDir(), "volume-orders.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer jobs.db.Close()
+	if _, err := jobs.db.Exec(`
+		INSERT INTO repository_jobs (id, repository, status) VALUES ('edition', 'owner/repo', 'ready');
+		INSERT INTO repository_volumes (repository_id, number, pages, pdf) VALUES
+			('edition', 1, 800, x'31'), ('edition', 2, 800, x'32'), ('edition', 3, 400, x'33');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	var stripeVolumes []string
+	var luluVolumes []string
+	var orderID string
+	client := &http.Client{Transport: checkoutTestTransport(func(r *http.Request) (*http.Response, error) {
+		code, body := http.StatusOK, ""
+		switch r.URL.String() {
+		case "https://api.stripe.com/v1/checkout/sessions":
+			if err := r.ParseForm(); err != nil {
+				return nil, err
+			}
+			orderID = r.Form.Get("client_reference_id")
+			stripeVolumes = nil
+			for i := 0; ; i++ {
+				prefix := fmt.Sprintf("line_items[%d]", i)
+				title := r.Form.Get(prefix + "[price_data][product_data][name]")
+				if title == "" {
+					break
+				}
+				if r.Form.Get(prefix+"[quantity]") != "1" || r.Form.Get(prefix+"[price_data][unit_amount]") != "2450" {
+					t.Fatalf("unexpected Stripe line item %d: %v", i, r.Form)
+				}
+				stripeVolumes = append(stripeVolumes, title)
+			}
+			session := "cs_test_volumes_" + orderID
+			body = fmt.Sprintf(`{"id":%q,"url":%q}`, session, "https://checkout.stripe.com/c/pay/"+session)
+		case luluSandbox + "/auth/realms/glasstree/protocol/openid-connect/token":
+			body = `{"access_token":"test-token"}`
+		case luluSandbox + "/print-jobs/":
+			var job luluPrintJob
+			if err := json.NewDecoder(r.Body).Decode(&job); err != nil {
+				return nil, err
+			}
+			for _, item := range job.LineItems {
+				luluVolumes = append(luluVolumes, item.ExternalID)
+				if item.Quantity != 1 {
+					t.Fatalf("unexpected volume quantity %d", item.Quantity)
+				}
+			}
+			if len(job.LineItems) == 2 {
+				third := job.LineItems[1]
+				if third.Printable.Cover.URL != "https://example.test/cover-3.pdf" ||
+					third.Printable.Interior != (luluPDF{URL: "https://example.test/volume-3.pdf", MD5: fmt.Sprintf("%x", md5.Sum([]byte("3")))}) {
+					t.Fatalf("wrong PDFs for third volume: %+v", third)
+				}
+			}
+			code, body = http.StatusCreated, `{"id":123}`
+		default:
+			return nil, fmt.Errorf("unexpected HTTP request to %s", r.URL)
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	t.Setenv("LULU_CLIENT_KEY", "sandbox-key")
+	t.Setenv("LULU_CLIENT_SECRET", "sandbox-secret")
+	t.Setenv("SOURCEBOUND_LULU_SNAPSHOT_ID", "edition")
+	t.Setenv("SOURCEBOUND_LULU_POD_PACKAGE_ID", "test-package")
+	t.Setenv("SOURCEBOUND_LULU_INTERIOR_URL", "")
+	t.Setenv("SOURCEBOUND_LULU_COVER_URL", "")
+	t.Setenv("SOURCEBOUND_LULU_VOLUME_FILES", `[
+		{"interior_url":"https://example.test/volume-1.pdf","cover_url":"https://example.test/cover-1.pdf"},
+		{"interior_url":"https://example.test/volume-2.pdf","cover_url":"https://example.test/cover-2.pdf"},
+		{"interior_url":"https://example.test/volume-3.pdf","cover_url":"https://example.test/cover-3.pdf"}
+	]`)
+	lulu, err := loadLulu(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs.checkout = &checkoutConfig{origin: "http://localhost:8080", amount: 2450, webhookSecret: secret, client: client, lulu: lulu}
+	handler := apiHandler(jobs)
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/repositories/edition", nil))
+	for _, label := range []string{"Buy volume 1", "Buy all 3 volumes", "Buy selected volumes"} {
+		if !strings.Contains(page.Body.String(), label) {
+			t.Fatalf("missing checkout action %q", label)
+		}
+	}
+	buy := func(form string) int {
+		r := httptest.NewRequest(http.MethodPost, "/repositories/edition/checkout", strings.NewReader(form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	for _, invalid := range []string{"selection=selected", "selection=selected&volume=4", "selection=selected&volume=1&volume=1"} {
+		if code := buy(invalid); code != http.StatusBadRequest || orderID != "" {
+			t.Fatalf("invalid selection created checkout: %s, status %d", invalid, code)
+		}
+	}
+	for _, choice := range []struct {
+		form, stored string
+		numbers      []int
+	}{
+		{"selection=first", "[1]", []int{1}},
+		{"selection=all", "[1,2,3]", []int{1, 2, 3}},
+		{"selection=selected&volume=3&volume=1", "[1,3]", []int{1, 3}},
+	} {
+		if code := buy(choice.form); code != http.StatusSeeOther {
+			t.Fatalf("checkout for %s returned %d", choice.form, code)
+		}
+		var saved string
+		var amount int
+		err := jobs.db.QueryRow(`SELECT volumes, amount_cents FROM print_orders WHERE id = ?`, orderID).Scan(&saved, &amount)
+		if err != nil || saved != choice.stored || amount != 2450*len(choice.numbers) || len(stripeVolumes) != len(choice.numbers) {
+			t.Fatalf("incorrect selection for %s: %q, %d, %v, %v", choice.form, saved, amount, stripeVolumes, err)
+		}
+		for i, number := range choice.numbers {
+			if !strings.HasSuffix(stripeVolumes[i], fmt.Sprintf("Volume %d", number)) {
+				t.Fatalf("wrong Stripe volumes: %v", stripeVolumes)
+			}
+		}
+	}
+	body := fmt.Sprintf(`{"type":"checkout.session.completed","data":{"object":{
+		"id":%q,"client_reference_id":%q,"payment_status":"paid",
+		"currency":"usd","amount_subtotal":4900,"amount_total":4900,"total_details":{},
+		"customer_details":{"email":"test@example.com","phone":"+19195550100"},
+		"shipping_details":{"name":"Test Recipient","address":{"line1":"123 Main St","city":"Raleigh",
+		"state":"NC","country":"US","postal_code":"27601"}}
+	}}}`, "cs_test_volumes_"+orderID, orderID)
+	for range 2 {
+		timestamp := time.Now().Unix()
+		mac := hmac.New(sha256.New, []byte(secret))
+		fmt.Fprintf(mac, "%d.%s", timestamp, body)
+		r := httptest.NewRequest(http.MethodPost, "/v1/stripe/webhook", strings.NewReader(body))
+		r.Header.Set("Stripe-Signature", fmt.Sprintf("t=%d,v1=%x", timestamp, mac.Sum(nil)))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("webhook returned %d", w.Code)
+		}
+	}
+	if len(luluVolumes) != 0 {
+		t.Fatal("the webhook contacted Lulu before the worker ran")
+	}
+	for range 2 {
+		if err := jobs.fulfillNext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(luluVolumes, ",") != "edition-1,edition-3" {
+		t.Fatalf("wrong Lulu submission or replayed order: %v", luluVolumes)
 	}
 }

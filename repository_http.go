@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	_ "embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"log"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,8 +38,21 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/repositories/lookup", jobs.lookupHTTP)
 	mux.HandleFunc("POST /v1/repositories", jobs.submitHTTP)
 	mux.HandleFunc("GET /v1/repositories/{id}", jobs.infoHTTP)
+	mux.HandleFunc("GET /repositories", repositoryHistoryRedirectHTTP)
+	mux.HandleFunc("GET /prints/{owner}/{name}", jobs.repositoryHistoryHTTP)
 	mux.HandleFunc("GET /repositories/{id}", jobs.pageHTTP)
 	mux.HandleFunc("GET /repositories/{id}/pdf", jobs.downloadHTTP)
+	mux.HandleFunc("GET /repositories/{id}/print-files/{number}/{file}", jobs.downloadPrintFileHTTP)
+	mux.HandleFunc("GET /repositories/{id}/volumes/{number}/pdf", jobs.downloadVolumeHTTP)
+	mux.HandleFunc("GET /orders/{id}", jobs.orderHTTP)
+	if jobs.adminPassword != "" {
+		mux.HandleFunc("GET /admin/licenses", jobs.orderAdmin(jobs.licensesHTTP))
+		mux.HandleFunc("GET /admin/licenses/{id}", jobs.orderAdmin(jobs.licenseReviewHTTP))
+		mux.HandleFunc("POST /admin/licenses/{id}", jobs.orderAdmin(jobs.approveLicenseHTTP))
+		mux.HandleFunc("GET /admin/licenses/{id}/print-files/{number}/{file}", jobs.orderAdmin(jobs.servePrintFile))
+		mux.HandleFunc("GET /admin/orders", jobs.orderAdmin(jobs.orderAdminHTTP))
+		mux.HandleFunc("POST /admin/orders/{id}/reconcile", jobs.orderAdmin(jobs.reconcileOrderHTTP))
+	}
 	if jobs.checkout != nil {
 		mux.HandleFunc("POST /repositories/{id}/checkout", jobs.startCheckoutHTTP)
 		mux.HandleFunc("POST /v1/stripe/webhook", jobs.stripeWebhookHTTP)
@@ -61,13 +76,13 @@ func (jobs *repositoryJobs) lookupHTTP(w http.ResponseWriter, r *http.Request) {
 		Branch: edition.branch, CurrentSha: edition.sha, CommitDate: edition.committed.Format(time.RFC3339)}
 	var id string
 	err = jobs.db.QueryRowContext(ctx, `
-		SELECT id FROM repository_jobs WHERE repository = ? COLLATE NOCASE AND status = 'ready'
+		SELECT id FROM repository_jobs WHERE lower(repository) = lower(?) AND status = 'ready'
 		ORDER BY (commit_sha = ?) DESC, finished_at DESC, rowid DESC LIMIT 1`, slug, edition.sha).Scan(&id)
 	if err == nil {
 		var job repositoryJob
 		job, err = jobs.find(ctx, id)
 		if err == nil {
-			message.Snapshot = job.apiMessage()
+			message.Snapshot = jobs.distributionMessage(job)
 		}
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -97,8 +112,30 @@ func (job repositoryJob) apiMessage() *apiv1.RepositoryJob {
 	if job.finishedAt.Valid {
 		message.FinishedAt = time.Unix(job.finishedAt.Int64, 0).UTC().Format(time.RFC3339)
 	}
-	if job.status == "ready" {
+	if job.status == "ready" && len(job.volumePages) == 0 {
 		message.PdfUrl = message.Permalink + "/pdf"
+	}
+	for i, pages := range job.volumePages {
+		message.Volumes = append(message.Volumes, &apiv1.RepositoryVolume{
+			Number: int32(i + 1), Pages: int32(pages), PdfUrl: fmt.Sprintf("%s/volumes/%d/pdf", message.Permalink, i+1),
+		})
+	}
+	return message
+}
+
+func (jobs *repositoryJobs) distributionMessage(job repositoryJob) *apiv1.RepositoryJob {
+	message := job.apiMessage()
+	if job.status != "ready" {
+		return message
+	}
+	message.LicenseStatus = job.licenseStatus()
+	message.LicenseId = job.license.ID
+	message.LicenseMessage = job.licenseMessage(jobs.enforceLicense)
+	if !job.canDistribute(jobs.enforceLicense) {
+		message.PdfUrl = ""
+		for _, volume := range message.Volumes {
+			volume.PdfUrl = ""
+		}
 	}
 	return message
 }
@@ -167,7 +204,7 @@ func (jobs *repositoryJobs) infoHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeProtoJSON(w, http.StatusOK, job.apiMessage())
+	writeProtoJSON(w, http.StatusOK, jobs.distributionMessage(job))
 }
 
 func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
@@ -179,8 +216,8 @@ func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	var checkoutPrice, checkoutNotice string
-	if jobs.checkout != nil && job.status == "ready" &&
-		(jobs.checkout.lulu == nil || jobs.checkout.lulu.snapshot == job.id) {
+	if jobs.checkout != nil && job.status == "ready" && job.canDistribute(jobs.enforceLicense) &&
+		(jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job)) {
 		checkoutPrice = jobs.checkout.displayPrice()
 		switch r.URL.Query().Get("checkout") {
 		case "returned":
@@ -189,18 +226,36 @@ func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
 			checkoutNotice = "Checkout cancelled."
 		}
 	}
+	type printFileLinks struct {
+		Number          int
+		Interior, Cover string
+	}
+	var printFiles []printFileLinks
+	for i := range job.printFileCount {
+		if !job.canDistribute(jobs.enforceLicense) {
+			break
+		}
+		path := printFilePath(job.id, i+1)
+		printFiles = append(printFiles, printFileLinks{i + 1, path + "/interior.pdf", path + "/cover.pdf"})
+	}
 	data := struct {
 		*apiv1.RepositoryJob
 		Repository     string
+		HistoryURL     string
 		CheckoutPrice  string
 		CheckoutNotice string
-	}{job.apiMessage(), job.repository, checkoutPrice, checkoutNotice}
+		PrintFiles     []printFileLinks
+		QuoteShipping  bool
+	}{jobs.distributionMessage(job), job.repository, repositoryHistoryURL(job.repository), checkoutPrice, checkoutNotice, printFiles, checkoutQuoteFieldsEnabled(jobs.checkout)}
 	if err := repositoryTemplate.Execute(w, data); err != nil {
 		log.Printf("render repository page: %v", err)
 	}
 }
 
 func (jobs *repositoryJobs) downloadHTTP(w http.ResponseWriter, r *http.Request) {
+	if !jobs.allowDistributionHTTP(w, r) {
+		return
+	}
 	repository, pdf, err := jobs.pdf(r.Context(), r.PathValue("id"))
 	if err != nil {
 		w.Header().Set("Cache-Control", "no-store")
@@ -209,6 +264,24 @@ func (jobs *repositoryJobs) downloadHTTP(w http.ResponseWriter, r *http.Request)
 	}
 	owner, name, _ := strings.Cut(repository, "/")
 	writeFileResponse(w, "application/pdf", owner+"-"+name+".pdf", pdf)
+}
+
+func (jobs *repositoryJobs) downloadVolumeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !jobs.allowDistributionHTTP(w, r) {
+		return
+	}
+	number, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil || number < 1 {
+		writeJobError(w, sql.ErrNoRows)
+		return
+	}
+	repository, pdf, err := jobs.volumePDF(r.Context(), r.PathValue("id"), number)
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	owner, name, _ := strings.Cut(repository, "/")
+	writeFileResponse(w, "application/pdf", fmt.Sprintf("%s-%s-volume-%d.pdf", owner, name, number), pdf)
 }
 
 func writeJobError(w http.ResponseWriter, err error) {

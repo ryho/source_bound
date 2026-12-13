@@ -1,0 +1,62 @@
+{{define "styles"}}
+<style>
+  :root { color-scheme: light; background: #f3f1e9; color: #202722; font: 1rem system-ui, sans-serif; }
+  main { max-width: 54rem; margin: 4rem auto; padding: 0 1rem; }
+  nav { border-top: 3px solid #285442; padding: .75rem 0; }
+  a { color: #285442; font-weight: 650; }
+  article { background: #fcfbf6; border: 1px solid #d6d7c9; padding: 1.5rem; border-radius: .5rem; margin: .75rem 0; }
+  h1, h2 { font-family: Georgia, serif; overflow-wrap: anywhere; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; }
+  dd { margin: 0; }
+  button { font: inherit; padding: .5rem .75rem; background: #285442; color: white; border: 0; border-radius: .25rem; cursor: pointer; }
+</style>
+{{end}}
+
+{{define "order"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  {{if .Refresh}}<meta http-equiv="refresh" content="10">{{end}}
+  <title>Order status · Sourcebound</title>
+  {{template "styles" .}}
+</head>
+<body><main>
+  <nav><a href="/">Sourcebound</a> · <a href="/repositories/{{.Snapshot}}">Back to snapshot</a></nav>
+  <article>
+    <h1>{{.Repository}}</h1>
+    <p role="status">{{.Status}}</p>
+    <dl>
+      <dt>Order reference</dt><dd><code>{{.ID}}</code></dd>
+      <dt>Volumes</dt><dd>{{range $i, $number := .Volumes}}{{if $i}}, {{end}}{{$number}}{{else}}1{{end}}</dd>
+      <dt>Books</dt><dd>{{.Subtotal}}</dd>
+      <dt>Shipping</dt><dd>{{.Shipping}}</dd>
+      {{if .Tax}}<dt>Tax</dt><dd>{{.Tax}}</dd>{{end}}
+      {{if .Total}}<dt>Paid</dt><dd>{{.Total}}</dd>{{end}}
+      {{if .VendorStatus}}<dt>Lulu status</dt><dd>{{.VendorStatus}}</dd>{{end}}
+    </dl>
+  </article>
+</main></body>
+</html>{{end}}
+
+{{define "admin"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fulfillment orders · Sourcebound</title>
+  {{template "styles" .}}
+</head>
+<body><main>
+  <nav><a href="/">Sourcebound</a> · <a href="/admin/licenses">License reviews</a></nav>
+  <h1>Fulfillment orders</h1>
+  {{range .Orders}}
+  <article>
+    <h2><a href="/orders/{{.ID}}">{{.Repository}}</a></h2>
+    <p>{{.Status}}{{if .VendorStatus}} · {{.VendorStatus}}{{end}}</p>
+    <p>Paid {{.Total}}{{if .VendorCost}} · Lulu quote {{.VendorCost}}{{end}}{{if .LuluJob}} · Lulu job {{.LuluJob}}{{end}}</p>
+    {{if and $.Reconcile .Review}}
+      <form method="post" action="/admin/orders/{{.ID}}/reconcile"><button type="submit">Look for an existing Lulu job</button></form>
+    {{end}}
+  </article>
+  {{else}}<p>No paid orders yet.</p>{{end}}
+</main></body>
+</html>{{end}}

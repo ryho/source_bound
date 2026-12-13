@@ -71,21 +71,29 @@ func render(name string, data []byte) ([]byte, error) {
 }
 
 func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error) {
+	pages, contents, err := paginateFiles(files, edition != nil)
+	if err != nil {
+		return nil, err
+	}
+	return renderPages(pages, contents, edition, 0, 0, 0, 0, nil)
+}
+
+func paginateFiles(files []sourceFile, book bool) ([]sourcePage, []bookEntry, error) {
 	var pages []sourcePage
 	var contents []bookEntry
 	pageLimit := maxSourcePages
 	rowLimit, widthLimit := maxRows, columns
-	if edition != nil {
+	if book {
 		pageLimit = maxRepositoryPages
 		rowLimit, widthLimit = bookRows, bookColumns
 	}
 	for _, file := range files {
 		filePages, ok := paginate(file.data, pageLimit-len(pages), rowLimit, widthLimit)
 		if !ok {
-			return nil, fmt.Errorf("source exceeds the %d-page limit after wrapping", pageLimit)
+			return nil, nil, fmt.Errorf("source exceeds the %d-page limit after wrapping", pageLimit)
 		}
 		// Keep emitting SB1 when a file fits its original layout.
-		if edition == nil && len(filePages) == 1 {
+		if !book && len(filePages) == 1 {
 			page := &filePages[0]
 			allRows := (uint64(1) << len(page.rows)) - 1
 			switch {
@@ -100,13 +108,17 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 			filePages[i].title = file.name
 			filePages[i].fileID, filePages[i].part, filePages[i].parts = len(contents)+1, i+1, len(filePages)
 		}
-		if edition != nil {
+		if book {
 			contents = append(contents, bookEntry{file.name, len(pages), len(filePages), sha256.Sum256(file.data)})
 		}
 		pages = append(pages, filePages...)
 	}
+	return pages, contents, nil
+}
+
+func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEdition, volume, volumes, padding int, bleed float64, appendix [][]string) ([]byte, error) {
 	var pdf gopdf.GoPdf
-	pdf.Start(gopdf.Config{PageSize: gopdf.Rect{W: pageWidth, H: pageHeight}})
+	pdf.Start(gopdf.Config{PageSize: gopdf.Rect{W: pageWidth + 2*bleed, H: pageHeight + 2*bleed}})
 	pdf.AddPage()
 	if err := pdf.AddTTFFontData("Title", goregular.TTF); err != nil {
 		return nil, err
@@ -138,7 +150,7 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 		if err := pdf.SetCharSpacing(bookCellPixels/float64(pixelsPerPoint) - bookGlyphWidth); err != nil {
 			return err
 		}
-		pdf.SetXY(bookGridLeft+(bookCellPixels/float64(pixelsPerPoint)-bookGlyphWidth)/2, float64(top+8))
+		pdf.SetXY(bleed+bookGridLeft+(bookCellPixels/float64(pixelsPerPoint)-bookGlyphWidth)/2, bleed+float64(top+8))
 		return pdf.Text(text)
 	}
 	label := func(x, baseline float64, size int, text string) error {
@@ -148,7 +160,7 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 		if err := pdf.SetCharSpacing(0); err != nil {
 			return err
 		}
-		pdf.SetXY(x, baseline)
+		pdf.SetXY(x+bleed, baseline+bleed)
 		return pdf.Text(text)
 	}
 	grid := func(top int, text string) error {
@@ -191,9 +203,33 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 	var title string
 	var frontPages int
 	if edition != nil {
-		frontPages, err = addBookFrontMatter(&pdf, label, *edition, contents, len(pages))
+		frontPages, err = addBookFrontMatter(&pdf, label, *edition, contents, len(pages), volume, volumes, bleed, len(appendix))
 		if err != nil {
 			return nil, err
+		}
+		for i, rows := range appendix {
+			pdf.AddPage()
+			title := "License and notices"
+			if i > 0 {
+				title += " (continued)"
+			}
+			if err := label(bookGridLeft, 66, 22, title); err != nil {
+				return nil, err
+			}
+			if err := label(510, 745, 9, fmt.Sprintf("%d / %d", bookFrontPages(len(contents))+i+1, frontPages+len(pages)+padding)); err != nil {
+				return nil, err
+			}
+			if err := pdf.SetFont("Listing", "", 9); err != nil {
+				return nil, err
+			}
+			for j, row := range rows {
+				if row != "" {
+					pdf.SetXY(bookGridLeft+bleed, 104+float64(j)*13+bleed)
+					if err := pdf.Text(row); err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 		pdf.AddPage()
 		if err := label(bookGridLeft, 66, 22, "Scan calibration"); err != nil {
@@ -211,7 +247,7 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 			pdf.AddPage()
 		}
 		if frontPages > 0 {
-			pdf.SetXY(left, 36)
+			pdf.SetXY(left+bleed, 36+bleed)
 			pdf.SetAnchor(bookAnchor(i))
 		}
 		if i == 0 || page.title != pages[i-1].title {
@@ -233,7 +269,7 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 					return nil, err
 				}
 			}
-			if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages))); err != nil {
+			if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages)+len(appendix)+padding)); err != nil {
 				return nil, err
 			}
 			continue
@@ -260,7 +296,7 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 				return nil, err
 			}
 		}
-		if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages))); err != nil {
+		if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages)+len(appendix)+padding)); err != nil {
 			return nil, err
 		}
 		if err := grid(headerTop, header); err != nil {
@@ -280,6 +316,9 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 		if err := grid(digestTop, fmt.Sprintf("%x", sha256.Sum256(page.data))); err != nil {
 			return nil, err
 		}
+	}
+	for range padding {
+		pdf.AddPage()
 	}
 	return pdf.GetBytesPdfReturnErr()
 }

@@ -1,0 +1,49 @@
+{{define "license-list"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>License reviews · Sourcebound</title>
+  {{template "styles" .}}
+</head>
+<body><main>
+  <nav><a href="/">Sourcebound</a> · <a href="/admin/orders">Fulfillment orders</a></nav>
+  <h1>License reviews</h1>
+  {{range .}}
+    <article>
+      <h2><a href="/admin/licenses/{{.ID}}">{{.Repository}}</a></h2>
+      {{if .SHA}}<p><code>{{.SHA}}</code></p>{{end}}
+      {{if .License}}<p>{{.License}}</p>{{end}}
+      <p>{{.Message}}</p>
+    </article>
+  {{else}}<p>No finished snapshots yet.</p>{{end}}
+</main></body>
+</html>{{end}}
+
+{{define "license-review"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review license · Sourcebound</title>
+  {{template "styles" .}}
+</head>
+<body><main>
+  <nav><a href="/admin/licenses">License reviews</a> · <a href="{{.Snapshot}}">Snapshot page</a></nav>
+  <article>
+    <h1>{{.Repository}}</h1>
+    {{if .SourceURL}}<a href="{{.SourceURL}}">View the exact commit on GitHub</a>{{end}}
+    {{if .License}}<h2>{{.License}}</h2>{{end}}
+    <p>{{.Message}}</p>
+    {{if .Evidence}}<ul>{{range .Evidence}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{if .Files}}
+      <h2>Production interiors</h2>
+      <ol>{{range .Files}}<li><a href="{{.}}">Review PDF</a></li>{{end}}</ol>
+    {{end}}
+    {{if .CanApprove}}
+      <form method="post" action="{{.ReviewURL}}">
+        <p><label><input type="checkbox" name="confirmed" value="yes" required> I verified commercial redistribution permission for the included files and the required notices in every volume sold separately.</label></p>
+        <button type="submit">Approve this snapshot</button>
+      </form>
+    {{end}}
+  </article>
+</main></body>
+</html>{{end}}

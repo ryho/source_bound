@@ -351,3 +351,32 @@ func TestRepositoryLookupAndPinnedSnapshot(t *testing.T) {
 		t.Fatalf("saved case-insensitive match missing: %s", result)
 	}
 }
+
+func TestRepositoryPrintHistory(t *testing.T) {
+	jobs, err := openRepositoryJobs(filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer jobs.db.Close()
+	_, err = jobs.db.Exec(`
+		INSERT INTO repository_jobs (id, repository, status, created_at) VALUES
+			('older', 'Owner/Repo', 'ready', 1),
+			('newer', 'owner/repo', 'queued', 2),
+			('other', 'owner/unrelated', 'ready', 3)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := apiHandler(jobs)
+	redirect := httptest.NewRecorder()
+	handler.ServeHTTP(redirect, httptest.NewRequest(http.MethodGet, "/repositories?url=https%3A%2F%2Fgithub.com%2FOwner%2FRepo", nil))
+	if redirect.Code != http.StatusSeeOther || redirect.Header().Get("Location") != "/prints/Owner/Repo" {
+		t.Fatalf("unexpected history redirect: %d %s", redirect.Code, redirect.Header().Get("Location"))
+	}
+	page := httptest.NewRecorder()
+	handler.ServeHTTP(page, httptest.NewRequest(http.MethodGet, redirect.Header().Get("Location"), nil))
+	body := page.Body.String()
+	newer, older := strings.Index(body, "/repositories/newer"), strings.Index(body, "/repositories/older")
+	if page.Code != http.StatusOK || newer < 0 || older <= newer || strings.Contains(body, "/repositories/other") {
+		t.Fatalf("incorrect repository print history: %d %s", page.Code, body)
+	}
+}

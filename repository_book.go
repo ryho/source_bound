@@ -38,7 +38,7 @@ func humanTimestamp(t time.Time) string {
 	return t.UTC().Format("Jan 2, 2006 at 3:04 PM UTC")
 }
 
-func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, string) error, edition repositoryEdition, contents []bookEntry, sourcePages int) (int, error) {
+func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, string) error, edition repositoryEdition, contents []bookEntry, sourcePages, volume, volumes int, bleed float64, noticesPages int) (int, error) {
 	writeLines := func(lines ...bookLine) error {
 		for _, line := range lines {
 			if err := label(line.x, line.y, line.size, line.text); err != nil {
@@ -50,7 +50,7 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	rule := func(y float64) {
 		pdf.SetStrokeColor(40, 84, 66)
 		pdf.SetLineWidth(1)
-		pdf.Line(bookLeft, y, bookRight, y)
+		pdf.Line(bookLeft+bleed, y+bleed, bookRight+bleed, y+bleed)
 	}
 	fit := func(text string, size int, width float64) (string, error) {
 		if err := pdf.SetFont("Title", "", size); err != nil {
@@ -62,8 +62,8 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		return fitBookLine(pdf, text, width)
 	}
 
-	tocPages := (len(contents) + bookTOCRows - 1) / bookTOCRows
-	frontPages := 3 + tocPages
+	baseFrontPages := bookFrontPages(len(contents))
+	frontPages := baseFrontPages + noticesPages
 	owner, name, _ := strings.Cut(edition.repository, "/")
 	pdf.SetInfo(gopdf.PdfInfo{Title: edition.repository, Subject: "Source edition at " + edition.sha})
 	pdf.SetTextColor(40, 84, 66)
@@ -88,6 +88,11 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		bookLine{bookLeft, 644, 13, branch + "  /  " + edition.committed.Format("Jan 2, 2006")},
 	); err != nil {
 		return 0, err
+	}
+	if volumes > 1 {
+		if err := label(bookLeft, 590, 16, fmt.Sprintf("Volume %d of %d", volume, volumes)); err != nil {
+			return 0, err
+		}
 	}
 	rule(665)
 
@@ -117,7 +122,17 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	); err != nil {
 		return 0, err
 	}
-	pdf.AddExternalLink("https://github.com/"+edition.repository+"/commit/"+edition.sha, bookLeft, 296, bookRight-bookLeft, 16)
+	if volumes > 1 {
+		if err := label(bookLeft, 528, 11, "If a file spans volumes, scan its pages from every volume together."); err != nil {
+			return 0, err
+		}
+	}
+	if noticesPages > 0 {
+		if err := label(bookLeft, 580, 11, "License and notice texts appear after this contents section."); err != nil {
+			return 0, err
+		}
+	}
+	pdf.AddExternalLink("https://github.com/"+edition.repository+"/commit/"+edition.sha, bookLeft+bleed, 296+bleed, bookRight-bookLeft, 16)
 
 	for i, entry := range contents {
 		row := i % bookTOCRows
@@ -154,7 +169,9 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		); err != nil {
 			return 0, err
 		}
-		pdf.AddInternalLink(bookAnchor(entry.start), bookLeft, y-13, bookRight-bookLeft, 17)
+		pdf.AddInternalLink(bookAnchor(entry.start), bookLeft+bleed, y-13+bleed, bookRight-bookLeft, 17)
+	}
+	if noticesPages > 0 {
 	}
 	pdf.SetTextColor(0, 0, 0)
 	return frontPages, nil

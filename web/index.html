@@ -68,8 +68,6 @@
     .description { margin-top: .35rem; color: var(--muted); }
 
     .repository-form { margin-bottom: 1rem; }
-    #repository-result { overflow-wrap: anywhere; }
-    #repository-result button { margin-top: .75rem; }
 
     .repository-fields {
       display: grid;
@@ -160,38 +158,18 @@
       <p>Turn source code into a printable PDF and recover it from scans.</p>
     </header>
 
-    <form class="repository-form" id="repository-form" action="/v1/repositories" method="post">
+    <form class="repository-form" action="/repositories" method="get">
       <div>
         <h2>Print a GitHub repository</h2>
-        <p class="description">Check the current GitHub commit and find saved snapshots.</p>
+        <p class="description">Find saved print runs and check the license on a new snapshot.</p>
       </div>
       <div class="repository-fields">
         <div>
           <label for="repository-url">GitHub repository URL</label>
-          <input id="repository-url" type="url" placeholder="https://github.com/owner/repository" required>
+          <input id="repository-url" name="url" type="url" placeholder="https://github.com/owner/repository" required>
         </div>
         <button type="submit">Look up repository</button>
       </div>
-      <div id="repository-result" hidden>
-        <p id="repository-head"></p>
-        <p id="snapshot-summary"></p>
-        <a id="snapshot-link" hidden>Open saved snapshot</a>
-        <label for="edition">Edition</label>
-        <select id="edition">
-          <option value="source" selected>Source edition</option>
-          <option value="full">Full repository</option>
-        </select>
-        <details id="edition-overrides">
-          <summary>Customize included files</summary>
-          <p class="description">Enter exact repository-relative paths, one per line.</p>
-          <label for="include-paths">Always include</label>
-          <textarea id="include-paths" rows="2"></textarea>
-          <label for="exclude-paths">Always exclude</label>
-          <textarea id="exclude-paths" rows="2"></textarea>
-        </details>
-        <div><button type="button" id="take-snapshot">Take snapshot</button></div>
-      </div>
-      <p class="status" role="status"></p>
     </form>
 
     <div class="forms">
@@ -238,93 +216,6 @@
       const error = await response.json().catch(() => null);
       return error?.message || `Request failed (HTTP ${response.status}).`;
     }
-
-    const repositoryForm = document.querySelector("#repository-form");
-    const repositoryInput = document.querySelector("#repository-url");
-    const lookupButton = repositoryForm.querySelector('button[type="submit"]');
-    const takeSnapshot = document.querySelector("#take-snapshot");
-    const lookupResult = document.querySelector("#repository-result");
-    const repositoryStatus = repositoryForm.querySelector(".status");
-    const edition = document.querySelector("#edition");
-    edition.addEventListener("change", () => {
-      document.querySelector("#edition-overrides").hidden = edition.value === "full";
-    });
-    let inspectedRepository;
-
-    repositoryInput.addEventListener("input", () => {
-      inspectedRepository = undefined;
-      lookupResult.hidden = true;
-      repositoryStatus.textContent = "";
-    });
-
-    repositoryForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      lookupResult.hidden = true;
-      inspectedRepository = undefined;
-      lookupButton.disabled = repositoryInput.disabled = true;
-      repositoryStatus.removeAttribute("data-error");
-      repositoryStatus.textContent = "Looking up repository…";
-      try {
-        const query = new URLSearchParams({ url: repositoryInput.value.trim() });
-        const response = await fetch("/v1/repositories/lookup?" + query);
-        if (!response.ok) throw new Error(await responseError(response));
-        inspectedRepository = await response.json();
-        const { branch, currentSha, snapshot } = inspectedRepository;
-        document.querySelector("#repository-head").textContent = `Current GitHub SHA on ${branch}: ${currentSha}`;
-        const summary = document.querySelector("#snapshot-summary");
-        const link = document.querySelector("#snapshot-link");
-        link.hidden = !snapshot;
-        if (snapshot) {
-          link.href = snapshot.permalink;
-          summary.textContent = snapshot.commitSha === currentSha
-            ? "A snapshot of this commit is available."
-            : `Saved snapshot: ${snapshot.commitSha || "SHA unavailable"}.`;
-        } else {
-          summary.textContent = "No saved snapshots yet.";
-        }
-        lookupResult.hidden = false;
-        repositoryStatus.textContent = "";
-      } catch (error) {
-        repositoryStatus.setAttribute("data-error", "");
-        repositoryStatus.textContent = error.message;
-      } finally {
-        lookupButton.disabled = repositoryInput.disabled = false;
-      }
-    });
-
-    takeSnapshot.addEventListener("click", async () => {
-      if (!inspectedRepository) return;
-      const { repositoryUrl, currentSha } = inspectedRepository;
-      const submission = { repositoryUrl, expectedSha: currentSha, edition: edition.value };
-      if (edition.value === "source") {
-        const paths = (id) => document.getElementById(id).value.split(/\r?\n/).map(path => path.trim()).filter(Boolean);
-        submission.includePaths = paths("include-paths");
-        submission.excludePaths = paths("exclude-paths");
-      }
-      lookupButton.disabled = repositoryInput.disabled = takeSnapshot.disabled = true;
-      repositoryStatus.removeAttribute("data-error");
-      repositoryStatus.textContent = "Queuing snapshot…";
-      try {
-        const response = await fetch(repositoryForm.action, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(submission),
-        });
-        if (!response.ok) {
-          repositoryStatus.setAttribute("data-error", "");
-          repositoryStatus.textContent = await responseError(response);
-          if (response.status === 409) lookupResult.hidden = true;
-          return;
-        }
-        const job = await response.json();
-        window.location.assign(job.permalink);
-      } catch {
-        repositoryStatus.setAttribute("data-error", "");
-        repositoryStatus.textContent = "The snapshot could not be queued. Try again.";
-      } finally {
-        lookupButton.disabled = repositoryInput.disabled = takeSnapshot.disabled = false;
-      }
-    });
 
     for (const form of document.querySelectorAll("form[data-upload]")) {
       const button = form.querySelector("button");

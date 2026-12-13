@@ -46,4 +46,14 @@ message RepositoryJob {
   string commit_date = 13;
   string edition = 14;
   repeated string omitted_files = 15;
+  repeated RepositoryVolume volumes = 16;
+  string license_status = 17;
+  string license_id = 18;
+  string license_message = 19;
+}
+
+message RepositoryVolume {
+  int32 number = 1;
+  int32 pages = 2;
+  string pdf_url = 3;
 }
