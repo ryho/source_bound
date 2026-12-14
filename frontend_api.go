@@ -30,7 +30,8 @@ func (jobs *repositoryJobs) snapshotViewHTTP(w http.ResponseWriter, r *http.Requ
 	available := job.status == "ready" && job.canDistribute(jobs.enforceLicense) && jobs.checkout != nil && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job))
 	data["checkoutAvailable"] = available
 	if available {
-		data["checkoutPrice"] = jobs.checkout.displayPrice()
+		data["printPageCounts"] = job.printPages
+		data["pricingMode"] = "quote"
 		data["quoteShipping"] = checkoutQuoteFieldsEnabled(jobs.checkout)
 	}
 	writeFrontendJSON(w, data)

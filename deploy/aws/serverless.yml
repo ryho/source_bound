@@ -33,6 +33,18 @@ Parameters:
     Type: String
     Default: https://example.invalid
     Description: Set to the CloudFront URL after initial deployment, before enabling payments.
+  PrintMarginCents:
+    Type: Number
+    Default: 500
+    MinValue: 0
+    MaxValue: 100000
+    Description: Margin per physical book, added after the full supplier cost.
+  PaymentReserveBPS:
+    Type: Number
+    Default: 500
+    MinValue: 0
+    MaxValue: 2500
+    Description: Processing reserve in basis points; 500 means 5 percent, plus 30 cents per order.
   StripeSecretKey:
     Type: String
     NoEcho: true
@@ -81,6 +93,8 @@ Globals:
         SOURCEBOUND_CORS_ORIGINS: !Ref PublicURL
         SOURCEBOUND_ENFORCE_LICENSE: 'true'
         SOURCEBOUND_PRINT_PRICE_CENTS: '2450'
+        SOURCEBOUND_PRINT_MARGIN_CENTS: !Sub '${PrintMarginCents}'
+        SOURCEBOUND_PAYMENT_RESERVE_BPS: !Sub '${PaymentReserveBPS}'
         SOURCEBOUND_PRINT_TAX_CODE: txcd_35010000
         SOURCEBOUND_SANDBOX_SECRETS_PARAMETER: !Ref SandboxSecretsParameter
         SOURCEBOUND_PAYMENTS_ENABLED: !Ref EnablePayments

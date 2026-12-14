@@ -29,6 +29,7 @@ type repositoryJob struct {
 	options                         editionOptions
 	omitted                         []string
 	volumePages                     []int
+	printPages                      []int
 	printFileCount                  int
 	artifactPrefix                  string
 	license                         licenseAssessment
@@ -50,7 +51,7 @@ func jobFromRecord(r storedRecord) repositoryJob {
 	if len(pages) == 1 {
 		pages = nil
 	}
-	return repositoryJob{id: r.ID, repository: r.Repository, status: r.Status, message: r.Message, branch: r.Branch, commitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: optionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, volumePages: pages, printFileCount: len(r.PrintPages), artifactPrefix: r.Prefix, license: r.License, licenseReviewed: r.Reviewed}
+	return repositoryJob{id: r.ID, repository: r.Repository, status: r.Status, message: r.Message, branch: r.Branch, commitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: optionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, volumePages: pages, printPages: r.PrintPages, printFileCount: len(r.PrintPages), artifactPrefix: r.Prefix, license: r.License, licenseReviewed: r.Reviewed}
 }
 func (jobs *repositoryJobs) create(ctx context.Context, e repositoryEdition, o editionOptions) (repositoryJob, error) {
 	r := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: e.repository, Status: "queued", Branch: e.branch, SHA: e.sha, Created: time.Now().Unix(), Options: o}

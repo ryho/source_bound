@@ -234,6 +234,12 @@ func (jobs *repositoryJobs) luluOrderItems(ctx context.Context, orderID, snapsho
 	}
 	volumes := order.Volumes
 	if c.generatedFiles() {
+		if !supportedPrintPackage(order.Package) {
+			return nil, errors.New("Unsupported saved print option")
+		}
+		selected := *c
+		selected.packageID = order.Package
+		c = &selected
 		if len(volumes) == 0 {
 			volumes = []int{1}
 		}
@@ -248,12 +254,16 @@ func (jobs *repositoryJobs) luluOrderItems(ctx context.Context, orderID, snapsho
 			if err != nil {
 				return nil, err
 			}
-			files, err := jobs.luluGeneratedFileURLs(ctx, snapshot, prefix, number)
+			if err := jobs.prepareHardcover(ctx, snapshotRecord, number, order.Package); err != nil {
+				return nil, err
+			}
+			files, err := jobs.luluGeneratedFileURLs(ctx, snapshot, prefix, number, order.Package)
 			if err != nil {
 				return nil, err
 			}
-			items = append(items, c.lineItem(fmt.Sprintf("%s-%d", snapshot, number),
-				fmt.Sprintf("%s · Volume %d", repository, number), files, pdf))
+			item := c.lineItem(fmt.Sprintf("%s-%d", snapshot, number), fmt.Sprintf("%s · Volume %d", repository, number), files, pdf)
+			item.Quantity = max(1, order.Copies)
+			items = append(items, item)
 		}
 		return items, nil
 	}
@@ -291,15 +301,19 @@ func (c *luluConfig) lineItem(id, title string, files luluVolumeFiles, pdf []byt
 	return item
 }
 
-func (jobs *repositoryJobs) luluGeneratedFileURLs(ctx context.Context, snapshot, prefix string, number int) (luluVolumeFiles, error) {
+func (jobs *repositoryJobs) luluGeneratedFileURLs(ctx context.Context, snapshot, prefix string, number int, skus ...string) (luluVolumeFiles, error) {
 	var files luluVolumeFiles
-	if prefix == "" {
+	coverName := "cover"
+	if len(skus) > 0 && hardcoverPackage(skus[0]) {
+		coverName = hardcoverCoverName
+	}
+	if prefix == "" || (!jobs.checkout.lulu.s3Artifacts && jobs.checkout.lulu.artifactOrigin != "") {
 		origin := jobs.checkout.lulu.artifactOrigin
 		if origin == "" {
 			return files, errors.New("no public origin configured for the saved print files")
 		}
 		base := origin + printFilePath(snapshot, number)
-		return luluVolumeFiles{InteriorURL: base + "/interior.pdf", CoverURL: base + "/cover.pdf"}, nil
+		return luluVolumeFiles{InteriorURL: base + "/interior.pdf", CoverURL: base + "/" + coverName + ".pdf"}, nil
 	}
 	if jobs.artifacts == nil {
 		return files, errors.New("S3 storage must be configured to fulfill this order")
@@ -309,6 +323,6 @@ func (jobs *repositoryJobs) luluGeneratedFileURLs(ctx context.Context, snapshot,
 	if err != nil {
 		return files, err
 	}
-	files.CoverURL, err = jobs.artifacts.downloadURL(ctx, artifactKey(prefix, number, "cover"))
+	files.CoverURL, err = jobs.artifacts.downloadURL(ctx, artifactKey(prefix, number, coverName))
 	return files, err
 }

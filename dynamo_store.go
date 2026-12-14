@@ -42,6 +42,11 @@ type storedRecord struct {
 	Amount, Shipping, Tax, Total, Cost                      int64
 	Destination, Session, LuluStatus, Package, VendorStatus string
 	ShippingLevel                                           string
+	ShippingName                                            string
+	Copies                                                  int
+	UnitAmounts                                             []int64
+	PrintOption, CheckoutURL                                string
+	QuoteExpires, SessionExpires                            int64
 	Paid, LuluID, RefreshAt, ClaimUntil                     int64
 	Address                                                 luluAddress
 	Version                                                 int64 `json:"-"`

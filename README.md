@@ -1,7 +1,7 @@
 # DynamoDB storage
 
 The current backend uses DynamoDB locally and on AWS. See [DYNAMODB.md](DYNAMODB.md)
-for current setup. Historical SQL examples elsewhere below are superseded by that guide.
+for current setup.
 
 # source_bound
 Takes GitHub repos and turns them into OCR-able printed books
@@ -75,10 +75,9 @@ complete file before writing it. If a file spans volumes, pass all of its source
 page scans together using a calibration scan from any volume. The web scan form and the `recover` command
 handle SB1 and SB2 scans.
 
-SQLite stores the queue and finished PDFs in `sourcebound.db` in the working
-directory. Set `SOURCEBOUND_DB` to choose another path. Keep the same database
-and server address to reuse permalinks after a restart. Queued jobs survive
-restarts, and interrupted work is picked up again when its worker lease expires.
+DynamoDB stores the job queue and snapshot metadata. PDFs are stored in a local
+artifact directory during development and in a private S3 bucket on AWS. Queued
+jobs survive restarts when you keep the same DynamoDB table and artifact storage.
 
 Repository jobs include regular UTF-8 files without NUL bytes, up to 8 MiB
 of combined text and 32,768 source pages. Archives may be
@@ -247,13 +246,10 @@ stripe listen \
 ```
 
 Checkout collects a US shipping address. Confirmed test payments are recorded
-in SQLite's `print_orders` table with the subtotal, tax, and total in cents.
-With the Lulu settings below, checkout is available for one ready snapshot.
-A signed, paid Stripe test event claims its order in SQLite, then submits one
-copy to Lulu sandbox. Lulu receives the SourceBound order ID as its external
-ID. A replay for the same order cannot claim it again, even from another
-server process using the same SQLite database. Without the Lulu settings,
-Stripe checkout still records test payments.
+in DynamoDB with the subtotal, tax, and total in cents. A signed paid Stripe
+event queues the order for fulfillment. The worker submits it to Lulu sandbox
+using the SourceBound order ID as the external ID. Replaying the event does
+not create a second print job.
 
 #### Use generated Lulu print files
 
@@ -280,14 +276,14 @@ then order and scan a physical proof before enabling live checkout.
 
 #### Verify a sandbox order locally
 
-1. Build and start the app with the SQLite file you'll use throughout the
-   trial. Create a snapshot of a small public repository at
+1. Start DynamoDB Local following [the setup guide](DYNAMODB.md), then
+   build and start the app. Create a snapshot of a small public repository at
    [the local app](http://127.0.0.1:8080/), wait for it to be ready, and copy
    the ID from its `/repositories/<id>` permalink.
 
    ```sh
    go build -o sourcebound .
-   export SOURCEBOUND_DB="$PWD/sourcebound-sandbox.db"
+   export SOURCEBOUND_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
    ./sourcebound serve
    ```
 
@@ -325,19 +321,9 @@ then order and scan a physical proof before enabling live checkout.
    paid Checkout event ID (`evt_…`) from the listener. Stripe redirects to an
    order status page. The webhook stores payment and queues fulfillment;
    the worker submits the Lulu job and updates the page separately.
-   In another terminal, you can inspect SQLite directly.
-
-   ```sh
-   sqlite3 -header -column sourcebound-sandbox.db '
-     SELECT id, repository_id, stripe_session_id, paid_at, lulu_status, lulu_job_id
-     FROM print_orders ORDER BY created_at DESC LIMIT 5;'
-   ```
-
-   Find the row for your session. `submitted` with a Lulu job ID means the
-   sandbox API accepted the job. In the Lulu sandbox dashboard, open that job
-   and confirm its external ID matches the SQLite order ID, its quantity is
-   one, and the PDFs finish validation. The handoff creates the Lulu job.
-   Any subsequent Lulu sandbox payment is separate.
+   Use the order status page and the Lulu sandbox dashboard to confirm that
+   the job's external ID matches the SourceBound order ID and that Lulu
+   validates the PDFs. Any subsequent Lulu sandbox payment is separate.
 
 5. To verify replay locally, open another Bash terminal, enter the same
    listener signing secret, and replace `evt_REPLACE_ME` with the event ID
@@ -365,7 +351,7 @@ then order and scan a physical proof before enabling live checkout.
    '
    ```
 
-   Expect HTTP 204, the same SQLite job ID, and one Lulu job with that external
+   Expect HTTP 204, the same Lulu job ID, and one Lulu job with that external
    ID. Keep the same database for the original delivery and the replay.
 
 For a legacy multi-volume Lulu sandbox trial using externally hosted PDFs,
@@ -419,4 +405,4 @@ accepted submission and after an ambiguous Lulu error.
 The server uses DynamoDB for metadata and a private S3 bucket for PDFs on AWS.
 Locally it uses DynamoDB Local and a filesystem artifact directory. Follow
 [DYNAMODB.md](DYNAMODB.md) for local setup and [the AWS staging guide](deploy/aws/README.md)
-for the Fargate stack. Existing SQL databases are not imported automatically.
+for the Fargate stack.

@@ -9,15 +9,31 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 )
 
 type printQuote struct {
-	shipping, vendorCost int64
-	destination          string
-	shippingLevel        string
+	shipping, vendorCost   int64
+	destination            string
+	shippingLevel          string
+	lineCosts, unitAmounts []int64
+	linePages              []int
+	shippingName           string
+	copies                 int
+	optionLabel            string
+	services               []shippingService
+	sessionExpires         int64
+}
+
+type shippingService struct {
+	Level   string `json:"level"`
+	Name    string `json:"name"`
+	Cost    int64  `json:"costCents"`
+	MinDate string `json:"minDate,omitempty"`
+	MaxDate string `json:"maxDate,omitempty"`
 }
 
 type luluQuoteItem struct {
@@ -91,13 +107,31 @@ func (jobs *repositoryJobs) quoteForPrint(ctx context.Context, job repositoryJob
 }
 
 func (c *luluConfig) quote(ctx context.Context, items []luluQuoteItem, address luluAddress) (printQuote, error) {
+	return c.quoteShipping(ctx, items, address, "")
+}
+
+func (c *luluConfig) quoteShipping(ctx context.Context, items []luluQuoteItem, address luluAddress, wanted string) (printQuote, error) {
 	token, err := c.accessToken(ctx)
 	if err != nil {
 		return printQuote{}, err
 	}
-	level, err := c.cheapestShipping(ctx, token, items, address)
+	services, err := c.shippingServices(ctx, token, items, address)
 	if err != nil {
 		return printQuote{}, err
+	}
+	level := services[0].Level
+	if wanted != "" {
+		found := false
+		for _, service := range services {
+			if service.Level == wanted {
+				level = wanted
+				found = true
+				break
+			}
+		}
+		if !found {
+			return printQuote{}, errors.New("That delivery service is unavailable for these books and address")
+		}
 	}
 	payload, err := json.Marshal(struct {
 		Items    []luluQuoteItem `json:"line_items"`
@@ -116,6 +150,9 @@ func (c *luluConfig) quote(ctx context.Context, items []luluQuoteItem, address l
 	var result struct {
 		Currency string `json:"currency"`
 		Total    string `json:"total_cost_incl_tax"`
+		Lines    []struct {
+			Total string `json:"total_cost_incl_tax"`
+		} `json:"line_item_costs"`
 		Shipping struct {
 			PreTax string `json:"total_cost_excl_tax"`
 		} `json:"shipping_cost"`
@@ -128,20 +165,42 @@ func (c *luluConfig) quote(ctx context.Context, items []luluQuoteItem, address l
 	if result.Currency != "USD" || shippingErr != nil || totalErr != nil || total < shipping {
 		return printQuote{}, errors.New("Lulu did not return a valid USD quote")
 	}
-	return printQuote{shipping: shipping, vendorCost: total, destination: address.destinationKey(), shippingLevel: level}, nil
+	quote := printQuote{shipping: shipping, vendorCost: total, destination: address.destinationKey(), shippingLevel: level, services: services}
+	for _, service := range services {
+		if service.Level == level {
+			quote.shippingName = service.Name
+			break
+		}
+	}
+	for _, line := range result.Lines {
+		cost, err := dollarsToCents(line.Total)
+		if err != nil {
+			return printQuote{}, errors.New("Lulu returned invalid per-volume costs")
+		}
+		quote.lineCosts = append(quote.lineCosts, cost)
+	}
+	return quote, nil
 }
 
 func (c *luluConfig) cheapestShipping(ctx context.Context, token string, items []luluQuoteItem, address luluAddress) (string, error) {
+	services, err := c.shippingServices(ctx, token, items, address)
+	if err != nil {
+		return "", err
+	}
+	return services[0].Level, nil
+}
+
+func (c *luluConfig) shippingServices(ctx context.Context, token string, items []luluQuoteItem, address luluAddress) ([]shippingService, error) {
 	payload, err := json.Marshal(map[string]any{"currency": "USD", "line_items": items, "shipping_address": map[string]string{
 		"name": address.Name, "street1": address.Street1, "street2": address.Street2, "city": address.City, "state": address.State,
 		"country": address.Country, "postcode": address.Postcode, "phone_number": address.Phone,
 	}})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, luluSandbox+"/shipping-options/", bytes.NewReader(payload))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
@@ -150,12 +209,14 @@ func (c *luluConfig) cheapestShipping(ctx context.Context, token string, items [
 		Currency     string          `json:"currency"`
 		Cost         json.RawMessage `json:"cost_excl_tax"`
 		BusinessOnly bool            `json:"business_only"`
+		Name         string          `json:"carrier_service_name"`
+		MinDate      string          `json:"min_delivery_date"`
+		MaxDate      string          `json:"max_delivery_date"`
 	}
 	if err := c.request(request, http.StatusOK, &options); err != nil {
-		return "", fmt.Errorf("Lulu shipping options: %w", err)
+		return nil, fmt.Errorf("Lulu shipping options: %w", err)
 	}
-	best := ""
-	var cheapest int64
+	var services []shippingService
 	for _, option := range options {
 		switch option.Level {
 		case "MAIL", "PRIORITY_MAIL", "GROUND_HD", "GROUND_BUS", "GROUND", "EXPEDITED", "EXPRESS":
@@ -170,14 +231,17 @@ func (c *luluConfig) cheapestShipping(ctx context.Context, token string, items [
 		if option.Currency != "USD" || err != nil || option.BusinessOnly {
 			continue
 		}
-		if best == "" || cost < cheapest {
-			best, cheapest = option.Level, cost
+		name := option.Name
+		if name == "" {
+			name = option.Level
 		}
+		services = append(services, shippingService{option.Level, name, cost, option.MinDate, option.MaxDate})
 	}
-	if best == "" {
-		return "", errors.New("Lulu returned no available USD shipping service")
+	if len(services) == 0 {
+		return nil, errors.New("Lulu returned no available USD shipping service")
 	}
-	return best, nil
+	sort.SliceStable(services, func(i, j int) bool { return services[i].Cost < services[j].Cost })
+	return services, nil
 }
 
 func dollarsToCents(value string) (int64, error) {

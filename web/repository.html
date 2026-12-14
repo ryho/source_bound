@@ -106,40 +106,9 @@
             </details>
           {{end}}
           {{if .CheckoutPrice}}
-            <form class="checkout" method="post" action="{{.Permalink}}/checkout">
-              {{if .QuoteShipping}}
-                <fieldset>
-                  <legend>US shipping address for your quote</legend>
-                  <p>Use the same shipping address on Stripe. Checkout shows the shipping cost before you pay.</p>
-                  <div class="shipping-fields">
-                    <label>Name <input name="shipping_name" autocomplete="name" maxlength="100" required></label>
-                    <label>Phone <input name="shipping_phone" type="tel" autocomplete="tel" maxlength="25" required></label>
-                    <label>Address <input name="shipping_line1" autocomplete="address-line1" maxlength="150" required></label>
-                    <label>Apartment or unit <input name="shipping_line2" autocomplete="address-line2" maxlength="150"></label>
-                    <label>City <input name="shipping_city" autocomplete="address-level2" maxlength="100" required></label>
-                    <label>State abbreviation <input name="shipping_state" autocomplete="address-level1" maxlength="2" pattern="[A-Za-z]{2}" required></label>
-                    <label>ZIP code <input name="shipping_zip" autocomplete="postal-code" maxlength="10" pattern="[0-9]{5}(-[0-9]{4})?" required></label>
-                  </div>
-                </fieldset>
-              {{end}}
-              {{if .Volumes}}
-                <h2>Test print checkout</h2>
-                <p>{{.CheckoutPrice}} per volume before tax</p>
-                <button class="download" type="submit" name="selection" value="first">Buy volume 1</button>
-                <button class="download" type="submit" name="selection" value="all">Buy all {{len .Volumes}} volumes</button>
-                <fieldset>
-                  <legend>Choose specific volumes</legend>
-                  <div class="checkout-options">
-                    {{range .Volumes}}
-                      <label><input type="checkbox" name="volume" value="{{.Number}}"> Volume {{.Number}}</label>
-                    {{end}}
-                  </div>
-                  <button class="download" type="submit" name="selection" value="selected">Buy selected volumes</button>
-                </fieldset>
-              {{else}}
-                <button class="download" type="submit">Test print checkout · {{.CheckoutPrice}}</button>
-              {{end}}
-            </form>
+            <h2>Order a printed copy</h2>
+            <p>Choose your volumes, printing options, and delivery service. Review your price before payment.</p>
+            <a class="download" href="/checkout.html?id={{.Id}}">Choose print options</a>
             {{if .CheckoutNotice}}<p role="status">{{.CheckoutNotice}}</p>{{end}}
           {{end}}
         {{else if eq .Status "failed"}}

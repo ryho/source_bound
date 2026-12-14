@@ -23,6 +23,8 @@ type orderView struct {
 	ID, Snapshot, Repository, Status, VendorStatus string
 	Subtotal, Shipping, Tax, Total, VendorCost     string
 	Volumes                                        []int
+	Copies                                         int
+	PrintOption                                    string
 	LuluJob                                        int64
 	Paid, Refresh, Review                          bool
 }
@@ -37,6 +39,8 @@ func money(cents int64) string {
 
 func orderFromRecord(r storedRecord) orderView {
 	o := orderView{ID: r.ID, Snapshot: r.Snapshot, Repository: r.Repository, Volumes: r.Volumes, Subtotal: money(r.Amount), Shipping: money(r.Shipping), LuluJob: r.LuluID, VendorStatus: r.VendorStatus, Paid: r.Paid > 0, Review: r.LuluStatus == "needs_review"}
+	o.Copies = max(1, r.Copies)
+	o.PrintOption = r.PrintOption
 	if o.Paid {
 		o.Tax = money(r.Tax)
 		o.Total = money(r.Total)

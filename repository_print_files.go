@@ -37,7 +37,7 @@ func (jobs *repositoryJobs) downloadPrintFileHTTP(w http.ResponseWriter, r *http
 func (jobs *repositoryJobs) servePrintFile(w http.ResponseWriter, r *http.Request) {
 	number, err := strconv.Atoi(r.PathValue("number"))
 	file := r.PathValue("file")
-	if err != nil || number < 1 || (file != "interior.pdf" && file != "cover.pdf") {
+	if err != nil || number < 1 || (file != "interior.pdf" && file != "cover.pdf" && file != hardcoverCoverName+".pdf") {
 		writeJobError(w, errNotFound)
 		return
 	}
@@ -45,10 +45,26 @@ func (jobs *repositoryJobs) servePrintFile(w http.ResponseWriter, r *http.Reques
 	if file == "cover.pdf" {
 		name = "cover"
 	}
+	if file == hardcoverCoverName+".pdf" {
+		name = hardcoverCoverName
+	}
 	if jobs.redirectArtifact(w, r, number, name, false) {
 		return
 	}
-	_, data, err := jobs.repositoryPrintFile(r.Context(), r.PathValue("id"), number, file == "cover.pdf")
+	var data []byte
+	if name == hardcoverCoverName {
+		snapshot, e := jobs.store.get(r.Context(), "snapshot", r.PathValue("id"))
+		err = e
+		if err == nil {
+			if number > len(snapshot.PrintPages) || snapshot.Status != "ready" {
+				err = errNotFound
+			} else {
+				data, err = jobs.readArtifact(r.Context(), snapshot.Prefix, number, name, nil)
+			}
+		}
+	} else {
+		_, data, err = jobs.repositoryPrintFile(r.Context(), r.PathValue("id"), number, file == "cover.pdf")
+	}
 	if err != nil {
 		writeJobError(w, err)
 		return

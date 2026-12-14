@@ -24,6 +24,7 @@ type checkoutConfig struct {
 	key, webhookSecret, origin string
 	taxCode                    string
 	amount                     int64
+	marginCents, reserveBPS    int64
 	client                     *http.Client
 	lulu                       *luluConfig
 }
@@ -65,6 +66,16 @@ func loadCheckoutSettings(setting func(string) string) (*checkoutConfig, error) 
 			return http.ErrUseLastResponse
 		}},
 	}
+	c.marginCents, c.reserveBPS = 500, 500
+	for key, target := range map[string]*int64{"SOURCEBOUND_PRINT_MARGIN_CENTS": &c.marginCents, "SOURCEBOUND_PAYMENT_RESERVE_BPS": &c.reserveBPS} {
+		if value := setting(key); value != "" {
+			parsed, e := strconv.ParseInt(value, 10, 64)
+			if e != nil || parsed < 0 || (key == "SOURCEBOUND_PRINT_MARGIN_CENTS" && parsed > 100000) || (key == "SOURCEBOUND_PAYMENT_RESERVE_BPS" && parsed > 2500) {
+				return nil, errors.New("Invalid print pricing configuration: " + key)
+			}
+			*target = parsed
+		}
+	}
 	c.lulu, err = loadLuluSettings(c.client, setting)
 	if err != nil {
 		return nil, err
@@ -102,7 +113,11 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusBadRequest, "Invalid checkout form.")
 		return
 	}
-	volumes, err := checkoutVolumes(r.PostForm, len(job.volumePages))
+	if quoteID := r.PostForm.Get("quote_id"); quoteID != "" {
+		jobs.checkoutSavedQuote(w, r, job, quoteID)
+		return
+	}
+	volumes, err := checkoutVolumes(r.PostForm, max(len(job.volumePages), job.printFileCount))
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
@@ -128,12 +143,20 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 				writeAPIError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			quote, err = jobs.quoteForPrint(ctx, job, volumes, address)
+			option, optionErr := selectedPrintOption(r.PostForm.Get("print_option"))
+			copies, copyErr := checkoutCopies(r.PostForm)
+			if optionErr != nil || copyErr != nil {
+				writeAPIError(w, http.StatusBadRequest, "Choose valid printing options and copy quantity.")
+				return
+			}
+			quote, err = jobs.purchaseQuote(ctx, job, volumes, address, option, copies, r.PostForm.Get("shipping_level"))
 			if err != nil {
 				log.Printf("quote Lulu shipping for snapshot %s: %v", job.id, err)
 				writeAPIError(w, http.StatusBadGateway, "Could not quote standard shipping. Check the address and try again.")
 				return
 			}
+			amount = quote.booksAmount()
+			packageID = option.Package
 			if quote.shipping > 99999999-amount {
 				writeAPIError(w, http.StatusBadRequest, "The order exceeds the checkout amount limit.")
 				return
@@ -141,7 +164,7 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		}
 	}
 	orderID := rand.Text()
-	record := storedRecord{ID: orderID, Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, ShippingLevel: quote.shippingLevel, Cost: quote.vendorCost, Destination: quote.destination}
+	record := storedRecord{ID: orderID, Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, ShippingLevel: quote.shippingLevel, Cost: quote.vendorCost, Destination: quote.destination, Copies: quote.copies, UnitAmounts: quote.unitAmounts, PrintOption: quote.optionLabel}
 	if err := jobs.store.put(ctx, &record); err != nil {
 		writeJobError(w, err)
 		return
@@ -203,12 +226,12 @@ type stripeCheckoutSession struct {
 }
 
 func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, orderID string, volumes []int, quote printQuote) (stripeCheckoutSession, error) {
-	page := c.origin + job.apiMessage().GetPermalink()
+	page := c.origin + "/checkout.html?id=" + job.id
 	values := url.Values{
 		"mode":                {"payment"},
 		"client_reference_id": {orderID},
-		"success_url":         {c.origin + orderPath(orderID)},
-		"cancel_url":          {page + "?checkout=cancelled"},
+		"success_url":         {c.origin + "/order.html?id=" + orderID},
+		"cancel_url":          {page},
 		"shipping_address_collection[allowed_countries][0]": {"US"},
 		"adaptive_pricing[enabled]":                         {"false"},
 	}
@@ -218,9 +241,16 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 	if c.taxCode != "" {
 		values.Set("automatic_tax[enabled]", "true")
 	}
+	if quote.sessionExpires > 0 {
+		values.Set("expires_at", strconv.FormatInt(quote.sessionExpires, 10))
+	}
 	if quote.destination != "" {
 		const rate = "shipping_options[0][shipping_rate_data]"
-		values.Set(rate+"[display_name]", "Standard shipping")
+		shippingLabel := "Standard shipping"
+		if quote.shippingName != "" {
+			shippingLabel = quote.shippingName
+		}
+		values.Set(rate+"[display_name]", shippingLabel)
 		values.Set(rate+"[type]", "fixed_amount")
 		values.Set(rate+"[fixed_amount][currency]", "usd")
 		values.Set(rate+"[fixed_amount][amount]", strconv.FormatInt(quote.shipping, 10))
@@ -236,9 +266,16 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 		if len(volumes) > 0 {
 			title += fmt.Sprintf(" · Volume %d", volumes[i])
 		}
-		values.Set(line+"[quantity]", "1")
+		if quote.optionLabel != "" {
+			title += " · " + quote.optionLabel
+		}
+		values.Set(line+"[quantity]", strconv.Itoa(max(1, quote.copies)))
 		values.Set(line+"[price_data][currency]", "usd")
-		values.Set(line+"[price_data][unit_amount]", strconv.FormatInt(c.amount, 10))
+		unit := c.amount
+		if len(quote.unitAmounts) > i {
+			unit = quote.unitAmounts[i]
+		}
+		values.Set(line+"[price_data][unit_amount]", strconv.FormatInt(unit, 10))
 		values.Set(line+"[price_data][product_data][name]", title)
 		if c.taxCode != "" {
 			values.Set(line+"[price_data][tax_behavior]", "exclusive")

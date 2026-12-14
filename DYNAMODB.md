@@ -1,7 +1,7 @@
 # DynamoDB storage
 
 SourceBound now uses DynamoDB for snapshots, orders, license assessments and
-worker state. SQLite and PostgreSQL connections are no longer used.
+worker state.
 
 ## Local development
 
@@ -25,10 +25,6 @@ The local table is created automatically. Dummy credentials are supplied by the
 application only when a localhost endpoint is configured. No AWS account or real
 AWS credentials are needed locally. Use the same `-sharedDb` mode each time.
 PDFs remain in the artifact directory across server restarts.
-
-Existing SQL database files are untouched and are not imported automatically.
-Create fresh snapshots in DynamoDB. Existing paid SQL orders must be reconciled
-in the old application before retiring it.
 
 ## AWS
 
@@ -61,6 +57,4 @@ SOURCEBOUND_TEST_DYNAMODB_ENDPOINT=http://127.0.0.1:8000 go test -race -run Test
 ```
 
 The integration test creates records in `sourcebound-tests`, separate from the
-application table. SQL-specific test fixtures were moved to testdata/sql-legacy
-as migration references; they are not active tests. The remaining rendering,
-recovery and license tests continue to run.
+application table.

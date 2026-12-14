@@ -71,18 +71,10 @@ accept the files. Replay the same Stripe event and verify there is still one
 Lulu job. The signed URL is valid for up to six hours, bounded by the task
 credentials used to sign it. Inspect Lulu processing failures promptly.
 
-The app initializes an empty Postgres database. Existing SQLite databases
-continue to work locally. This deployment does not import local snapshots or
-orders. Snapshot PDFs are published in SQL only after all their S3 uploads
-succeed. If a worker is interrupted, unreferenced objects under its attempt
-prefix may remain; leave active prefixes intact when cleaning up old attempts.
-CloudFormation retains the S3 bucket and takes a final database snapshot
-when you delete the stack.
-
-Staging uses the RDS-managed database credential. Before making a paid
-production launch, provision a restricted database role, configure production
-checkout explicitly, and add access controls and quotas for repository
-submissions.
+Snapshot metadata is written to DynamoDB after the PDF uploads to S3 succeed.
+Interrupted attempts may leave unreferenced S3 objects. Leave active attempt
+prefixes intact when cleaning up. CloudFormation retains the artifact bucket
+and DynamoDB table when you delete the stack.
 
 [AWS ECS task roles](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) ·
 [S3 presigned URL lifetime](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)

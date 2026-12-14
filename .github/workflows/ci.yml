@@ -15,16 +15,24 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test ./...
+      - run: go test -tags lambda.norpc ./...
       - name: Install PDF inspection tools
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Smoke test a repository print
         shell: bash
         run: |
           set -euo pipefail
-          go build -o "$RUNNER_TEMP/sourcebound" .
-          SOURCEBOUND_DB="$RUNNER_TEMP/smoke.db" "$RUNNER_TEMP/sourcebound" serve 127.0.0.1:8080 >"$RUNNER_TEMP/sourcebound.log" 2>&1 &
+          go build -tags lambda.norpc -o "$RUNNER_TEMP/sourcebound" .
+          docker run --detach --rm --name sourcebound-dynamodb \
+            --publish 127.0.0.1:8000:8000 amazon/dynamodb-local:3.3.2 \
+            -jar DynamoDBLocal.jar -inMemory -sharedDb
+          trap 'docker rm -f sourcebound-dynamodb >/dev/null' EXIT
+          curl --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 \
+            http://127.0.0.1:8000 >/dev/null
+          SOURCEBOUND_DYNAMODB_ENDPOINT=http://127.0.0.1:8000 \
+            SOURCEBOUND_ARTIFACT_DIR="$RUNNER_TEMP/sourcebound-artifacts" \
+            "$RUNNER_TEMP/sourcebound" serve 127.0.0.1:8080 >"$RUNNER_TEMP/sourcebound.log" 2>&1 &
           app_pid=$!
-          trap 'kill "$app_pid" || true; cat "$RUNNER_TEMP/sourcebound.log"' EXIT
-          curl --fail --silent --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
+          trap 'kill "$app_pid" || true; cat "$RUNNER_TEMP/sourcebound.log"; docker rm -f sourcebound-dynamodb >/dev/null' EXIT
+          curl --fail --silent --retry 40 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
           python3 scripts/smoke.py http://127.0.0.1:8080

@@ -101,6 +101,9 @@ func apiHandler(jobs *repositoryJobs) http.Handler {
 	mux := http.NewServeMux()
 	frontend, _ := fs.Sub(siteFiles, "site")
 	mux.Handle("GET /site/", http.StripPrefix("/site/", http.FileServer(http.FS(frontend))))
+	for _, asset := range []string{"checkout.html", "checkout.js", "app.js", "config.js", "style.css", "snapshot.html", "order.html", "repository.html"} {
+		mux.Handle("GET /"+asset, http.FileServer(http.FS(frontend)))
+	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(indexHTML)

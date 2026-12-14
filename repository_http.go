@@ -55,6 +55,9 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /admin/orders/{id}/reconcile", jobs.orderAdmin(jobs.reconcileOrderHTTP))
 	}
 	if jobs.checkout != nil {
+		mux.HandleFunc("GET /v1/print-options", jobs.printOptionsHTTP)
+		mux.HandleFunc("POST /v1/repositories/{id}/quote", jobs.quoteCheckoutHTTP)
+		mux.HandleFunc("POST /v1/repositories/{id}/book-estimate", jobs.bookEstimateHTTP)
 		mux.HandleFunc("POST /repositories/{id}/checkout", jobs.startCheckoutHTTP)
 		mux.HandleFunc("POST /v1/stripe/webhook", jobs.stripeWebhookHTTP)
 	}
@@ -136,7 +139,7 @@ func (jobs *repositoryJobs) distributionMessage(job repositoryJob) *apiv1.Reposi
 	message.LicenseId = job.license.ID
 	message.LicenseMessage = job.licenseMessage(jobs.enforceLicense)
 	if jobs.checkout != nil && job.canDistribute(jobs.enforceLicense) && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job)) {
-		message.LicenseMessage += " Checkout is available. " + jobs.checkout.displayPrice() + " per volume before tax."
+		message.LicenseMessage += " Print checkout is available. Choose volumes and printing options for a current quote."
 	}
 	if !job.canDistribute(jobs.enforceLicense) {
 		message.PdfUrl = ""
