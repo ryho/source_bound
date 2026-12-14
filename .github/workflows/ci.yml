@@ -23,16 +23,24 @@ jobs:
         run: |
           set -euo pipefail
           go build -tags lambda.norpc -o "$RUNNER_TEMP/sourcebound" .
-          docker run --detach --rm --name sourcebound-dynamodb \
+          docker run --detach --name sourcebound-dynamodb \
             --publish 127.0.0.1:8000:8000 amazon/dynamodb-local:3.3.2 \
             -jar DynamoDBLocal.jar -inMemory -sharedDb
-          trap 'docker rm -f sourcebound-dynamodb >/dev/null' EXIT
-          curl --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 \
-            http://127.0.0.1:8000 >/dev/null
+          cleanup() {
+            if [[ -n "${app_pid:-}" ]]; then
+              kill "$app_pid" 2>/dev/null || true
+              cat "$RUNNER_TEMP/sourcebound.log"
+            fi
+            docker logs sourcebound-dynamodb 2>&1 || true
+            docker rm -f sourcebound-dynamodb >/dev/null || true
+          }
+          trap cleanup EXIT
+          # The published port may reset connections while Java starts.
+          curl --silent --show-error --retry 30 --retry-all-errors \
+            --retry-delay 1 --max-time 2 http://127.0.0.1:8000 >/dev/null
           SOURCEBOUND_DYNAMODB_ENDPOINT=http://127.0.0.1:8000 \
             SOURCEBOUND_ARTIFACT_DIR="$RUNNER_TEMP/sourcebound-artifacts" \
             "$RUNNER_TEMP/sourcebound" serve 127.0.0.1:8080 >"$RUNNER_TEMP/sourcebound.log" 2>&1 &
           app_pid=$!
-          trap 'kill "$app_pid" || true; cat "$RUNNER_TEMP/sourcebound.log"; docker rm -f sourcebound-dynamodb >/dev/null' EXIT
           curl --fail --silent --retry 40 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
           python3 scripts/smoke.py http://127.0.0.1:8080
