@@ -31,21 +31,25 @@ type luluVolumeFiles struct {
 }
 
 func loadLulu(client *http.Client) (*luluConfig, error) {
+	return loadLuluSettings(client, os.Getenv)
+}
+
+func loadLuluSettings(client *http.Client, setting func(string) string) (*luluConfig, error) {
 	c := &luluConfig{
-		key:            os.Getenv("LULU_CLIENT_KEY"),
-		secret:         os.Getenv("LULU_CLIENT_SECRET"),
-		snapshot:       os.Getenv("SOURCEBOUND_LULU_SNAPSHOT_ID"),
-		interiorURL:    os.Getenv("SOURCEBOUND_LULU_INTERIOR_URL"),
-		coverURL:       os.Getenv("SOURCEBOUND_LULU_COVER_URL"),
-		packageID:      os.Getenv("SOURCEBOUND_LULU_POD_PACKAGE_ID"),
+		key:            setting("LULU_CLIENT_KEY"),
+		secret:         setting("LULU_CLIENT_SECRET"),
+		snapshot:       setting("SOURCEBOUND_LULU_SNAPSHOT_ID"),
+		interiorURL:    setting("SOURCEBOUND_LULU_INTERIOR_URL"),
+		coverURL:       setting("SOURCEBOUND_LULU_COVER_URL"),
+		packageID:      setting("SOURCEBOUND_LULU_POD_PACKAGE_ID"),
 		client:         client,
-		artifactOrigin: strings.TrimSuffix(os.Getenv("SOURCEBOUND_LULU_ARTIFACT_ORIGIN"), "/"),
+		artifactOrigin: strings.TrimSuffix(setting("SOURCEBOUND_LULU_ARTIFACT_ORIGIN"), "/"),
 	}
-	manifest := os.Getenv("SOURCEBOUND_LULU_VOLUME_FILES")
+	manifest := setting("SOURCEBOUND_LULU_VOLUME_FILES")
 	if c.artifactOrigin == "" && manifest == "" && c.key == "" && c.secret == "" && c.snapshot == "" && c.interiorURL == "" && c.coverURL == "" && c.packageID == "" {
 		return nil, nil
 	}
-	c.s3Artifacts = os.Getenv("SOURCEBOUND_S3_BUCKET") != ""
+	c.s3Artifacts = setting("SOURCEBOUND_S3_BUCKET") != ""
 	if c.artifactOrigin != "" {
 		origin, err := url.Parse(c.artifactOrigin)
 		if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil ||
@@ -56,7 +60,7 @@ func loadLulu(client *http.Client) (*luluConfig, error) {
 	if c.generatedFiles() {
 		if c.key == "" || c.secret == "" || c.interiorURL != "" || c.coverURL != "" || manifest != "" ||
 			(c.packageID != "" && c.packageID != paperbackPackage) {
-			return nil, errors.New("generated Lulu files require sandbox credentials and use the Sourcebound US Letter paperback package")
+			return nil, errors.New("generated Lulu files require sandbox credentials and use the Source Bound US Letter paperback package")
 		}
 		c.packageID = paperbackPackage
 		return c, nil
@@ -147,7 +151,7 @@ type luluPrintJob struct {
 	LineItems       []luluLineItem `json:"line_items"`
 }
 
-func (c *luluConfig) submit(ctx context.Context, orderID string, items []luluLineItem, address luluAddress) (int64, error) {
+func (c *luluConfig) submit(ctx context.Context, orderID string, items []luluLineItem, address luluAddress, levels ...string) (int64, error) {
 	if len(items) == 0 || !address.complete() {
 		return 0, errors.New("missing snapshot PDF or required US shipping/contact fields")
 	}
@@ -157,8 +161,12 @@ func (c *luluConfig) submit(ctx context.Context, orderID string, items []luluLin
 		return 0, err
 	}
 
+	level := luluShippingLevel
+	if len(levels) > 0 && levels[0] != "" {
+		level = levels[0]
+	}
 	payload, err := json.Marshal(luluPrintJob{
-		ExternalID: orderID, ContactEmail: address.Email, ShippingLevel: luluShippingLevel,
+		ExternalID: orderID, ContactEmail: address.Email, ShippingLevel: level,
 		ShippingAddress: address, LineItems: items,
 	})
 	if err != nil {

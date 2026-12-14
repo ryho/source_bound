@@ -17,6 +17,7 @@ import (
 type printQuote struct {
 	shipping, vendorCost int64
 	destination          string
+	shippingLevel        string
 }
 
 type luluQuoteItem struct {
@@ -94,11 +95,15 @@ func (c *luluConfig) quote(ctx context.Context, items []luluQuoteItem, address l
 	if err != nil {
 		return printQuote{}, err
 	}
+	level, err := c.cheapestShipping(ctx, token, items, address)
+	if err != nil {
+		return printQuote{}, err
+	}
 	payload, err := json.Marshal(struct {
 		Items    []luluQuoteItem `json:"line_items"`
 		Address  luluAddress     `json:"shipping_address"`
 		Shipping string          `json:"shipping_option"`
-	}{items, address, luluShippingLevel})
+	}{items, address, level})
 	if err != nil {
 		return printQuote{}, err
 	}
@@ -123,7 +128,56 @@ func (c *luluConfig) quote(ctx context.Context, items []luluQuoteItem, address l
 	if result.Currency != "USD" || shippingErr != nil || totalErr != nil || total < shipping {
 		return printQuote{}, errors.New("Lulu did not return a valid USD quote")
 	}
-	return printQuote{shipping: shipping, vendorCost: total, destination: address.destinationKey()}, nil
+	return printQuote{shipping: shipping, vendorCost: total, destination: address.destinationKey(), shippingLevel: level}, nil
+}
+
+func (c *luluConfig) cheapestShipping(ctx context.Context, token string, items []luluQuoteItem, address luluAddress) (string, error) {
+	payload, err := json.Marshal(map[string]any{"currency": "USD", "line_items": items, "shipping_address": map[string]string{
+		"name": address.Name, "street1": address.Street1, "street2": address.Street2, "city": address.City, "state": address.State,
+		"country": address.Country, "postcode": address.Postcode, "phone_number": address.Phone,
+	}})
+	if err != nil {
+		return "", err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, luluSandbox+"/shipping-options/", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Content-Type", "application/json")
+	var options []struct {
+		Level        string          `json:"level"`
+		Currency     string          `json:"currency"`
+		Cost         json.RawMessage `json:"cost_excl_tax"`
+		BusinessOnly bool            `json:"business_only"`
+	}
+	if err := c.request(request, http.StatusOK, &options); err != nil {
+		return "", fmt.Errorf("Lulu shipping options: %w", err)
+	}
+	best := ""
+	var cheapest int64
+	for _, option := range options {
+		switch option.Level {
+		case "MAIL", "PRIORITY_MAIL", "GROUND_HD", "GROUND_BUS", "GROUND", "EXPEDITED", "EXPRESS":
+		default:
+			continue
+		}
+		var value string
+		if err := json.Unmarshal(option.Cost, &value); err != nil {
+			value = string(option.Cost)
+		}
+		cost, err := dollarsToCents(value)
+		if option.Currency != "USD" || err != nil || option.BusinessOnly {
+			continue
+		}
+		if best == "" || cost < cheapest {
+			best, cheapest = option.Level, cost
+		}
+	}
+	if best == "" {
+		return "", errors.New("Lulu returned no available USD shipping service")
+	}
+	return best, nil
 }
 
 func dollarsToCents(value string) (int64, error) {

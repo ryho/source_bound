@@ -17,11 +17,11 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   {{if .Refresh}}<meta http-equiv="refresh" content="10">{{end}}
-  <title>Order status · Sourcebound</title>
+  <title>Order status · Source Bound</title>
   {{template "styles" .}}
 </head>
 <body><main>
-  <nav><a href="/">Sourcebound</a> · <a href="/repositories/{{.Snapshot}}">Back to snapshot</a></nav>
+  <nav><a href="/">Source Bound</a> · <a href="/repositories/{{.Snapshot}}">Back to snapshot</a></nav>
   <article>
     <h1>{{.Repository}}</h1>
     <p role="status">{{.Status}}</p>
@@ -42,11 +42,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Fulfillment orders · Sourcebound</title>
+  <title>Fulfillment orders · Source Bound</title>
   {{template "styles" .}}
 </head>
 <body><main>
-  <nav><a href="/">Sourcebound</a> · <a href="/admin/licenses">License reviews</a></nav>
+  <nav><a href="/">Source Bound</a> · <a href="/admin/licenses">License reviews</a></nav>
   <h1>Fulfillment orders</h1>
   {{range .Orders}}
   <article>

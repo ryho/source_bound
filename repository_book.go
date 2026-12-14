@@ -94,6 +94,9 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 			return 0, err
 		}
 	}
+	if err := drawCoverArtwork(pdf, edition.artwork, bookLeft+bleed, 375+bleed, bookRight-bookLeft, 195); err != nil {
+		return 0, err
+	}
 	rule(665)
 
 	pdf.AddPage()
@@ -131,6 +134,24 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		if err := label(bookLeft, 580, 11, "License and notice texts appear after this contents section."); err != nil {
 			return 0, err
 		}
+	}
+	if art := edition.artwork; art != nil {
+		for _, line := range []bookLine{
+			{bookLeft, 613, 10, "COVER ARTWORK"},
+			{bookLeft, 634, 11, art.Title},
+			{bookLeft, 653, 10, art.Artist + ", " + art.Date},
+			{bookLeft, 672, 10, "National Gallery of Art, Index of American Design"},
+			{bookLeft, 691, 9, "Public domain / " + art.Accession + " / NGA " + art.ID},
+		} {
+			text, err := fit(line.text, line.size, bookRight-bookLeft)
+			if err != nil {
+				return 0, err
+			}
+			if err := label(line.x, line.y, line.size, text); err != nil {
+				return 0, err
+			}
+		}
+		pdf.AddExternalLink(art.sourceURL(), bookLeft+bleed, 620+bleed, bookRight-bookLeft, 84)
 	}
 	pdf.AddExternalLink("https://github.com/"+edition.repository+"/commit/"+edition.sha, bookLeft+bleed, 296+bleed, bookRight-bookLeft, 16)
 

@@ -43,6 +43,7 @@ func (jobs *repositoryJobs) recordPayment(ctx context.Context, id, session strin
 type fulfillmentClaim struct {
 	orderID, snapshot string
 	address           string
+	shippingLevel     string
 }
 
 func (jobs *repositoryJobs) claimFulfillment(ctx context.Context) (fulfillmentClaim, error) {
@@ -95,7 +96,7 @@ func (jobs *repositoryJobs) fulfillClaim(ctx context.Context, claim fulfillmentC
 	}
 	var jobID int64
 	if err == nil {
-		jobID, err = jobs.checkout.lulu.submit(work, claim.orderID, items, address)
+		jobID, err = jobs.checkout.lulu.submit(work, claim.orderID, items, address, claim.shippingLevel)
 	}
 	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelSave()
@@ -246,7 +247,7 @@ func (jobs *repositoryJobs) claimOrder(ctx context.Context, id string) (fulfillm
 		r.LuluStatus = "submitting"
 		r.ClaimUntil = time.Now().Add(fulfillmentLease).Unix()
 		b, e := json.Marshal(r.Address)
-		claim = fulfillmentClaim{r.ID, r.Snapshot, string(b)}
+		claim = fulfillmentClaim{orderID: r.ID, snapshot: r.Snapshot, address: string(b), shippingLevel: r.ShippingLevel}
 		return e
 	})
 	if errors.Is(err, errConflict) {

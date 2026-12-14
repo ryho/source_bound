@@ -6,7 +6,7 @@
   {{if or (eq .Status "queued") (eq .Status "running")}}
   <meta http-equiv="refresh" content="3">
   {{end}}
-  <title>{{.Repository}} · Sourcebound</title>
+  <title>{{.Repository}} · Source Bound</title>
   <style>
     :root {
       color-scheme: light;
@@ -74,7 +74,7 @@
 </head>
 <body>
   <main>
-    <nav><a href="/">Sourcebound</a> · <a href="{{.HistoryURL}}">Print history</a></nav>
+    <nav><a href="/">Source Bound</a> · <a href="{{.HistoryURL}}">Print history</a></nav>
     <article>
       <h1>{{.Repository}}</h1>
       <a href="{{.RepositoryUrl}}">View on GitHub</a>

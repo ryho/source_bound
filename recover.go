@@ -175,7 +175,7 @@ func recoverPage(scan image.Image) ([]byte, error) {
 }
 
 func parsePageHeader(header string) (count int, newlines uint32, err error) {
-	badHeader := errors.New("unreadable Sourcebound page header; check scan alignment")
+	badHeader := errors.New("unreadable Source Bound page header; check scan alignment")
 	fields := strings.Split(header, " ")
 	if len(fields) < 2 {
 		return 0, 0, badHeader

@@ -29,25 +29,29 @@ type checkoutConfig struct {
 }
 
 func loadCheckout() (*checkoutConfig, error) {
-	key := os.Getenv("STRIPE_SECRET_KEY")
+	return loadCheckoutSettings(os.Getenv)
+}
+
+func loadCheckoutSettings(setting func(string) string) (*checkoutConfig, error) {
+	key := setting("STRIPE_SECRET_KEY")
 	if key == "" {
 		return nil, nil
 	}
 	if !strings.HasPrefix(key, "sk_test_") && !strings.HasPrefix(key, "rk_test_") {
 		return nil, errors.New("print checkout requires a Stripe test key")
 	}
-	secret := os.Getenv("STRIPE_WEBHOOK_SECRET")
-	origin, err := url.Parse(os.Getenv("SOURCEBOUND_PUBLIC_URL"))
+	secret := setting("STRIPE_WEBHOOK_SECRET")
+	origin, err := url.Parse(setting("SOURCEBOUND_PUBLIC_URL"))
 	if err != nil || origin.Hostname() == "" || origin.User != nil || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" ||
 		(origin.Path != "" && origin.Path != "/") ||
 		(origin.Scheme != "https" && !(origin.Scheme == "http" && (origin.Hostname() == "localhost" || origin.Hostname() == "127.0.0.1"))) {
 		return nil, errors.New("SOURCEBOUND_PUBLIC_URL must be an HTTPS origin or a local HTTP origin")
 	}
-	amount, err := strconv.ParseInt(os.Getenv("SOURCEBOUND_PRINT_PRICE_CENTS"), 10, 64)
+	amount, err := strconv.ParseInt(setting("SOURCEBOUND_PRINT_PRICE_CENTS"), 10, 64)
 	if err != nil || amount < 50 || amount > 99999999 || !strings.HasPrefix(secret, "whsec_") {
 		return nil, errors.New("print checkout requires SOURCEBOUND_PRINT_PRICE_CENTS (50–99999999) and STRIPE_WEBHOOK_SECRET")
 	}
-	taxCode := os.Getenv("SOURCEBOUND_PRINT_TAX_CODE")
+	taxCode := setting("SOURCEBOUND_PRINT_TAX_CODE")
 	if taxCode != "" {
 		code, valid := strings.CutPrefix(taxCode, "txcd_")
 		if len(code) != 8 || !valid || strings.Trim(code, "0123456789") != "" {
@@ -61,7 +65,7 @@ func loadCheckout() (*checkoutConfig, error) {
 			return http.ErrUseLastResponse
 		}},
 	}
-	c.lulu, err = loadLulu(c.client)
+	c.lulu, err = loadLuluSettings(c.client, setting)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +141,7 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		}
 	}
 	orderID := rand.Text()
-	record := storedRecord{ID: orderID, Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, Cost: quote.vendorCost, Destination: quote.destination}
+	record := storedRecord{ID: orderID, Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, ShippingLevel: quote.shippingLevel, Cost: quote.vendorCost, Destination: quote.destination}
 	if err := jobs.store.put(ctx, &record); err != nil {
 		writeJobError(w, err)
 		return
@@ -280,7 +284,18 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 
 func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil || !validStripeSignature(body, r.Header.Get("Stripe-Signature"), jobs.checkout.webhookSecret, time.Now()) {
+	// API Gateway's HTTP adapter splits comma-separated headers into values.
+	// Reassemble Stripe's timestamp and signature(s) before verifying them.
+	signature := strings.Join(r.Header.Values("Stripe-Signature"), ",")
+	if err != nil || !validStripeSignature(body, signature, jobs.checkout.webhookSecret, time.Now()) {
+		stamp := int64(0)
+		for _, part := range strings.Split(signature, ",") {
+			key, value, _ := strings.Cut(strings.TrimSpace(part), "=")
+			if key == "t" {
+				stamp, _ = strconv.ParseInt(value, 10, 64)
+			}
+		}
+		log.Printf("Rejected Stripe webhook: read_error=%t signature_present=%t payload_bytes=%d timestamp_skew_seconds=%d", err != nil, signature != "", len(body), time.Now().Unix()-stamp)
 		writeAPIError(w, http.StatusBadRequest, "Invalid Stripe webhook signature or body.")
 		return
 	}

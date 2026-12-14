@@ -33,11 +33,13 @@ var (
 )
 
 type repositoryEdition struct {
-	repository string
-	branch     string
-	sha        string
-	committed  time.Time
-	mode       string
+	repository  string
+	branch      string
+	sha         string
+	committed   time.Time
+	mode        string
+	artwork     *coverArtwork
+	loadArtwork func(context.Context) (*coverArtwork, error)
 }
 
 func githubRepositorySlug(rawURL string) (string, error) {
@@ -72,7 +74,7 @@ func getGitHub(ctx context.Context, client *http.Client, endpoint string) (*http
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
-	request.Header.Set("User-Agent", "Sourcebound")
+	request.Header.Set("User-Agent", "Source Bound")
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, errors.New("could not reach GitHub")

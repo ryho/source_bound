@@ -86,6 +86,7 @@ func paginateFiles(files []sourceFile, book bool) ([]sourcePage, []bookEntry, er
 	if book {
 		pageLimit = maxRepositoryPages
 		rowLimit, widthLimit = bookRows, bookColumns
+		files = readmeFirst(files)
 	}
 	for _, file := range files {
 		filePages, ok := paginate(file.data, pageLimit-len(pages), rowLimit, widthLimit)
@@ -290,7 +291,7 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 			{76, 18, title},
 			{598, 9, "CHARACTER REFERENCE"},
 			{669, 9, checksum},
-			{745, 9, "Sourcebound format " + format + "   /   Full-page scan   /   US Letter"},
+			{745, 9, "Source Bound format " + format + "   /   Full-page scan   /   US Letter"},
 		} {
 			if err := label(left, float64(l.y), l.size, l.text); err != nil {
 				return nil, err

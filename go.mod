@@ -9,6 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.11
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.75.1
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
+	github.com/aws/aws-sdk-go-v2/service/ssm v1.85.1
 	github.com/awslabs/aws-lambda-go-api-proxy v0.16.2
 	github.com/google/licensecheck v0.3.1
 	github.com/signintech/gopdf v0.39.1

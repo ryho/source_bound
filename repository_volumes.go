@@ -71,24 +71,32 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		// Reuse one selected image for this volume's download, interior and cover.
+		volumeEdition := *edition
+		if edition.loadArtwork != nil {
+			volumeEdition.artwork, err = edition.loadArtwork(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
 		pageCount := len(layout.pages) + bookFrontPages(len(layout.contents)) + len(appendix)
 		padding := 0
 		if len(layouts) > 1 {
 			padding = max(0, minPaperbackPages-pageCount)
 		}
-		pdf, err := renderPages(layout.pages, layout.contents, edition, i+1, len(layouts), padding, 0, appendix)
+		pdf, err := renderPages(layout.pages, layout.contents, &volumeEdition, i+1, len(layouts), padding, 0, appendix)
 		if err != nil {
 			return nil, err
 		}
 		volume := repositoryVolume{pdf: pdf, pages: pageCount + padding}
 		// Keep the download at trim size and prepare separate files for printing.
 		volume.printPages = (max(minPaperbackPages, volume.pages) + 3) / 4 * 4
-		volume.printInterior, err = renderPages(layout.pages, layout.contents, edition, i+1, len(layouts),
+		volume.printInterior, err = renderPages(layout.pages, layout.contents, &volumeEdition, i+1, len(layouts),
 			volume.printPages-pageCount, paperbackBleed, appendix)
 		if err != nil {
 			return nil, err
 		}
-		volume.printCover, err = renderPaperbackCover(*edition, i+1, len(layouts), volume.printPages)
+		volume.printCover, err = renderPaperbackCover(volumeEdition, i+1, len(layouts), volume.printPages)
 		if err != nil {
 			return nil, err
 		}

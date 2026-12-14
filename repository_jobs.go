@@ -156,6 +156,7 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 	}
 	if err == nil {
 		edition.mode = options.Mode
+		edition.loadArtwork = randomCoverArtworkLoader()
 		license = assessRepositoryLicense(files, selected)
 		var appendix [][]string
 		appendix, err = repositoryNotices(files, selected)

@@ -324,12 +324,16 @@ func openApplication(ctx context.Context) (*repositoryJobs, error) {
 		}
 		jobs.artifacts = &localArtifacts{dir: dir}
 	}
-	jobs.checkout, err = loadCheckout()
+	settings, err := applicationSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	jobs.checkout, err = loadCheckoutSettings(settings)
 	if err != nil {
 		return nil, err
 	}
 	jobs.enforceLicense = os.Getenv("SOURCEBOUND_ENFORCE_LICENSE") == "true"
-	jobs.adminPassword = os.Getenv("SOURCEBOUND_ADMIN_PASSWORD")
+	jobs.adminPassword = settings("SOURCEBOUND_ADMIN_PASSWORD")
 	if jobs.adminPassword != "" && !adminPasswordValid(jobs.adminPassword) {
 		return nil, errors.New("SOURCEBOUND_ADMIN_PASSWORD must have at least 20 characters")
 	}

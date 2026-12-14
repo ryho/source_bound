@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sourcebound</title>
+  <title>Source Bound</title>
   <script src="config.js"></script>
+  <script src="recover.js" defer></script>
   <style>
     :root { font-family: system-ui, sans-serif; color: #202722; background: #f3f1e9; }
     body { max-width: 50rem; margin: 0 auto; padding: 3rem 1rem; }
@@ -21,7 +22,7 @@
 </head>
 <body>
   <header>
-    <h1>Sourcebound</h1>
+    <h1>Source Bound</h1>
     <p>Turn source code repositories into printable, recoverable books.</p>
   </header>
 
@@ -32,14 +33,27 @@
     <p id="status" class="muted" role="status"></p>
   </form>
 
-  <section id="history" hidden></section>
+  <form id="recover-form">
+    <h2>Recover a file from a scan</h2>
+    <p id="scan-help">Upload one upright SB1 or SB2 page scanned at 300 DPI. Use PNG or JPEG, up to 4 MiB.</p>
+    <label for="scan-file">Scan image</label><br>
+    <input id="scan-file" name="file" type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.gif,.bmp,.webp" aria-describedby="scan-help" required>
+    <button type="submit">Recover file</button>
+    <p id="recover-status" role="status" aria-live="polite"></p>
+    <a id="recover-download" download="recovered" hidden>Download recovered file</a>
+    <details>
+      <summary>Recovering an SB3 repository book?</summary>
+      <p>Current repository PDFs use SB3. Use the book's scan calibration page and the file's SHA-256 from the table of contents with the local command:</p>
+      <pre style="overflow-x:auto"><code>sourcebound recover-book calibration.png SHA256 output.txt page1.png page2.png</code></pre>
+      <p>Include all pages of that file, even if they span volumes. SB3 recovery and larger uploads are not yet available through this web form.</p>
+    </details>
+  </form>
 
   <script>
     // Set window.SOURCEBOUND_API before this script if the API is hosted elsewhere.
     const API = (window.SOURCEBOUND_API || (location.protocol === "file:" ? "http://127.0.0.1:8098" : location.origin)).replace(/\/$/, "");
     const form = document.querySelector("#lookup");
     const status = document.querySelector("#status");
-    const history = document.querySelector("#history");
 
     async function json(response) {
       const data = await response.json().catch(() => null);

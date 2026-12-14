@@ -50,7 +50,7 @@ func renderPaperbackCover(edition repositoryEdition, number, total, pages int) (
 	pdf.SetTextColor(31, 61, 49)
 	owner, name, _ := strings.Cut(edition.repository, "/")
 	for _, line := range []bookLine{
-		{front + inset, 100, 13, "Sourcebound"},
+		{front + inset, 100, 13, "Source Bound"},
 		{front + inset, 268, 23, owner + " /"},
 		{front + inset, 326, 40, name},
 		{front + inset, 408, 18, fmt.Sprintf("Volume %d of %d", number, total)},
@@ -63,6 +63,23 @@ func renderPaperbackCover(edition repositoryEdition, number, total, pages int) (
 		if err := write(line.x, line.y, line.size, line.text); err != nil {
 			return nil, err
 		}
+	}
+	if err := drawCoverArtwork(&pdf, edition.artwork, front+inset, 438, width, 225); err != nil {
+		return nil, err
+	}
+	if art := edition.artwork; art != nil {
+		for _, line := range []bookLine{
+			{paperbackBleed + inset, 300, 12, "Cover artwork"},
+			{paperbackBleed + inset, 326, 12, art.Title},
+			{paperbackBleed + inset, 350, 11, art.Artist + ", " + art.Date},
+			{paperbackBleed + inset, 374, 11, "National Gallery of Art, Index of American Design"},
+			{paperbackBleed + inset, 398, 10, "Public domain / " + art.Accession + " / NGA " + art.ID},
+		} {
+			if err := write(line.x, line.y, line.size, line.text); err != nil {
+				return nil, err
+			}
+		}
+		pdf.AddExternalLink(art.sourceURL(), paperbackBleed+inset, 312, width, 100)
 	}
 	return pdf.GetBytesPdfReturnErr()
 }

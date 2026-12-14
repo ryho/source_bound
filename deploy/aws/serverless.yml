@@ -1,7 +1,34 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: SourceBound on-demand API and workers with no ECS service, ALB, RDS or NAT gateway.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    ref: [{at: deploy/aws/SERVERLESS.md, has: deployment and concurrency constraints, scope: shared}]
 Parameters:
+  EnablePayments:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Enable sandbox Stripe checkout and Lulu fulfillment only after supplying valid credentials.
+  EnableAdmin:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Enable admin pages only after supplying a password of at least 20 characters.
+  WorkerConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 100
+    Description: '0 omits reservations for low-quota accounts; positive values reserve and cap worker concurrency.'
+  RefreshConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 100
+    Description: '0 omits reservations; positive values require available regional reserved concurrency.'
   PublicURL:
     Type: String
     Default: https://example.invalid
@@ -9,23 +36,34 @@ Parameters:
   StripeSecretKey:
     Type: String
     NoEcho: true
-    Default: ''
+    Default: disabled
   StripeWebhookSecret:
     Type: String
     NoEcho: true
-    Default: ''
+    Default: disabled
   LuluClientKey:
     Type: String
     NoEcho: true
-    Default: ''
+    Default: disabled
   LuluClientSecret:
     Type: String
     NoEcho: true
-    Default: ''
+    Default: disabled
   AdminPassword:
     Type: String
     NoEcho: true
+    Default: disabled
+  SandboxSecretsParameter:
+    Type: String
     Default: ''
+    AllowedPattern: '^$|^/[A-Za-z0-9_./-]+$'
+    Description: Optional existing SSM SecureString JSON bundle, loaded at cold start; no credentials in Lambda configuration.
+Conditions:
+  PaymentsEnabled: !Equals [!Ref EnablePayments, 'true']
+  AdminEnabled: !Equals [!Ref EnableAdmin, 'true']
+  HasSandboxSecrets: !Not [!Equals [!Ref SandboxSecretsParameter, '']]
+  ReserveWorkerConcurrency: !Not [!Equals [!Ref WorkerConcurrency, 0]]
+  ReserveRefreshConcurrency: !Not [!Equals [!Ref RefreshConcurrency, 0]]
 Globals:
   Function:
     Runtime: provided.al2023
@@ -44,11 +82,14 @@ Globals:
         SOURCEBOUND_ENFORCE_LICENSE: 'true'
         SOURCEBOUND_PRINT_PRICE_CENTS: '2450'
         SOURCEBOUND_PRINT_TAX_CODE: txcd_35010000
-        STRIPE_SECRET_KEY: !Ref StripeSecretKey
-        STRIPE_WEBHOOK_SECRET: !Ref StripeWebhookSecret
-        LULU_CLIENT_KEY: !Ref LuluClientKey
-        LULU_CLIENT_SECRET: !Ref LuluClientSecret
-        SOURCEBOUND_ADMIN_PASSWORD: !Ref AdminPassword
+        SOURCEBOUND_SANDBOX_SECRETS_PARAMETER: !Ref SandboxSecretsParameter
+        SOURCEBOUND_PAYMENTS_ENABLED: !Ref EnablePayments
+        SOURCEBOUND_ADMIN_ENABLED: !Ref EnableAdmin
+        STRIPE_SECRET_KEY: !If [PaymentsEnabled, !Ref StripeSecretKey, '']
+        STRIPE_WEBHOOK_SECRET: !If [PaymentsEnabled, !Ref StripeWebhookSecret, '']
+        LULU_CLIENT_KEY: !If [PaymentsEnabled, !Ref LuluClientKey, '']
+        LULU_CLIENT_SECRET: !If [PaymentsEnabled, !Ref LuluClientSecret, '']
+        SOURCEBOUND_ADMIN_PASSWORD: !If [AdminEnabled, !Ref AdminPassword, '']
 Resources:
   Database:
     Type: AWS::DynamoDB::Table
@@ -98,8 +139,16 @@ Resources:
         ThrottlingRateLimit: 10
   ApiFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: serve checkout and protected admin routes; read sandbox credentials at cold start rather than expose them in Lambda configuration
+        must: [SSM access scoped to the configured parameter; keep sandbox credentials out of templates]
     Properties:
       Policies:
+        - !If
+          - HasSandboxSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
+          - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
         - S3CrudPolicy: {BucketName: !Ref Artifacts}
       Events:
@@ -110,11 +159,19 @@ Resources:
     Properties: {LogGroupName: !Sub '/aws/lambda/${ApiFunction}', RetentionInDays: 7}
   WorkerFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: render volumes and submit paid orders to Lulu sandbox; read the same encrypted credentials as checkout
+        must: [SSM access scoped to the configured parameter; retain idempotent fulfillment claims]
     Properties:
       MemorySize: 2048
       Timeout: 120
-      ReservedConcurrentExecutions: 2
+      ReservedConcurrentExecutions: !If [ReserveWorkerConcurrency, !Ref WorkerConcurrency, !Ref 'AWS::NoValue']
       Policies:
+        - !If
+          - HasSandboxSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
+          - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
         - S3CrudPolicy: {BucketName: !Ref Artifacts}
         - DynamoDBStreamReadPolicy: {TableName: !Ref Database, StreamName: '*'}
@@ -151,12 +208,20 @@ Resources:
       TreatMissingData: notBreaching
   RefreshFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: poll Lulu sandbox order status without an always-running service; load credentials from the encrypted bundle
+        must: [SSM access scoped to the configured parameter; preserve scheduled order reconciliation]
     Properties:
       Policies:
+        - !If
+          - HasSandboxSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
+          - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
         - S3CrudPolicy: {BucketName: !Ref Artifacts}
       Timeout: 120
-      ReservedConcurrentExecutions: 1
+      ReservedConcurrentExecutions: !If [ReserveRefreshConcurrency, !Ref RefreshConcurrency, !Ref 'AWS::NoValue']
       Events:
         Refresh: {Type: Schedule, Properties: {Schedule: 'rate(30 minutes)', Enabled: true}}
   RefreshLogs:
