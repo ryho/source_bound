@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -31,9 +32,6 @@ const (
 	maxScanPixels    = 20_000_000
 	maxScanDimension = 10_000
 )
-
-//go:embed web/index.html
-var indexHTML []byte
 
 //go:embed site/*
 var siteFiles embed.FS
@@ -100,17 +98,22 @@ func serve(address string) error {
 func apiHandler(jobs *repositoryJobs) http.Handler {
 	mux := http.NewServeMux()
 	frontend, _ := fs.Sub(siteFiles, "site")
-	mux.Handle("GET /site/", http.StripPrefix("/site/", http.FileServer(http.FS(frontend))))
-	for _, asset := range []string{"checkout.html", "checkout.js", "app.js", "config.js", "style.css", "snapshot.html", "order.html", "repository.html"} {
-		mux.Handle("GET /"+asset, http.FileServer(http.FS(frontend)))
+	static := http.FileServer(http.FS(frontend))
+	mux.Handle("GET /site/", http.StripPrefix("/site/", static))
+	for _, asset := range []string{"index.html", "checkout.html", "checkout.js", "recover.js", "app.js", "config.js", "featured.js", "footer.css", "footer.js", "style.css", "snapshot.html", "order.html", "repository.html"} {
+		mux.Handle("GET /"+asset, static)
 	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(indexHTML)
+		if repository := r.URL.Query().Get("repository"); repository != "" {
+			http.Redirect(w, r, "/repositories?"+url.Values{"url": {repository}}.Encode(), http.StatusSeeOther)
+			return
+		}
+		static.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /static/{file}", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	mux.HandleFunc("POST /v1/render", renderHTTP)
 	mux.HandleFunc("POST /v1/recover", recoverHTTP)
+	mux.HandleFunc("POST /v1/recover-book", recoverBookHTTP)
 	if jobs != nil {
 		mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

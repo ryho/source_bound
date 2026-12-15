@@ -11,8 +11,6 @@ const (
 )
 
 type repositoryVolume struct {
-	pdf                       []byte
-	pages                     int
 	printInterior, printCover []byte
 	printPages                int
 }
@@ -23,7 +21,7 @@ type volumeLayout struct {
 }
 
 func bookFrontPages(entries int) int {
-	return 3 + (entries+bookTOCRows-1)/bookTOCRows
+	return bookFrontPagesForRows(2 * entries)
 }
 
 func planRepositoryVolumes(pages []sourcePage, contents []bookEntry, appendixPages int) []volumeLayout {
@@ -32,18 +30,19 @@ func planRepositoryVolumes(pages []sourcePage, contents []bookEntry, appendixPag
 
 func planVolumesWithReadme(pages []sourcePage, contents []bookEntry, appendixPages int, repeat bool) []volumeLayout {
 	limit := maxPaperbackPages - appendixPages
-	if len(pages)+bookFrontPages(len(contents)) <= limit {
+	if len(pages)+bookFrontPagesForRows(bookContentsRowCount(contents)) <= limit {
 		return []volumeLayout{{pages: pages, contents: contents}}
 	}
+	repeat = repeat && len(contents) > 1
 	var volumes []volumeLayout
 	start, file := 0, 0
 	var readmePages []sourcePage
 	var readme bookEntry
-	readmeEntries := 0
+	readmeRows := 0
 	if repeat {
-		readmeEntries = 1
+		readmeRows = bookContentsRowCount(contents[:1])
 		readme = contents[0]
-		if readme.pages+bookFrontPages(2) >= limit {
+		if readme.pages+bookFrontPagesForRows(bookContentsRowCount(contents[:2])) >= limit {
 			return nil
 		}
 		readmePages = pages[:readme.pages]
@@ -55,21 +54,24 @@ func planVolumesWithReadme(pages []sourcePage, contents []bookEntry, appendixPag
 		if repeat {
 			entries = append(entries, readme)
 		}
+		contentsRows := readmeRows
 		for file < len(contents) {
 			entry := contents[file]
 			fileEnd := entry.start + entry.pages
 			remaining := fileEnd - end
-			available := limit - bookFrontPages(len(entries)+1) - len(readmePages) - (end - start)
+			entryRows := len(bookPathRows(entry.path)) + 1
+			available := limit - bookFrontPagesForRows(contentsRows+entryRows) - len(readmePages) - (end - start)
 			if available <= 0 {
 				break
 			}
 			// Move a file to the next volume if it fits there in full.
-			if end > start && remaining > available && remaining <= limit-len(readmePages)-bookFrontPages(1+readmeEntries) {
+			if end > start && remaining > available && remaining <= limit-len(readmePages)-bookFrontPagesForRows(readmeRows+entryRows) {
 				break
 			}
 			entry.start = len(readmePages) + end - start
 			entry.pages = min(remaining, available)
 			entries = append(entries, entry)
+			contentsRows += entryRows
 			end += entry.pages
 			if end < fileEnd {
 				break
@@ -116,18 +118,12 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 				return nil, err
 			}
 		}
-		pageCount := len(layout.pages) + bookFrontPages(len(layout.contents)) + len(appendix)
+		pageCount := len(layout.pages) + bookFrontPagesForRows(bookContentsRowCount(layout.contents)) + len(appendix)
 		padding := 0
 		if len(layouts) > 1 {
 			padding = max(0, minPaperbackPages-pageCount)
 		}
-		pdf, err := renderPages(layout.pages, layout.contents, &volumeEdition, i+1, len(layouts), padding, 0, appendix)
-		if err != nil {
-			return nil, err
-		}
-		volume := repositoryVolume{pdf: pdf, pages: pageCount + padding}
-		// Keep the download at trim size and prepare separate files for printing.
-		volume.printPages = (max(minPaperbackPages, volume.pages) + 3) / 4 * 4
+		volume := repositoryVolume{printPages: (max(minPaperbackPages, pageCount+padding) + 3) / 4 * 4}
 		volume.printInterior, err = renderPages(layout.pages, layout.contents, &volumeEdition, i+1, len(layouts),
 			volume.printPages-pageCount, paperbackBleed, appendix)
 		if err != nil {

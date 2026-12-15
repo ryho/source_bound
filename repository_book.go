@@ -26,10 +26,8 @@ type bookLine struct {
 }
 
 const (
-	bookLeft       = 64
-	bookRight      = pageWidth - bookLeft
-	bookTOCRows    = 21
-	bookTOCRowStep = 26
+	bookLeft  = 64
+	bookRight = pageWidth - bookLeft
 )
 
 func bookAnchor(page int) string {
@@ -40,7 +38,7 @@ func humanTimestamp(t time.Time) string {
 	return t.UTC().Format("Jan 2, 2006 at 3:04 PM UTC")
 }
 
-func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, string) error, edition repositoryEdition, contents []bookEntry, sourcePages, volume, volumes int, bleed float64, noticesPages int) (int, error) {
+func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, string) error, edition repositoryEdition, grid func(int, string) error, contents []bookEntry, sourcePages []sourcePage, volume, volumes int, bleed float64, noticesPages int) (int, error) {
 	writeLines := func(lines ...bookLine) error {
 		for _, line := range lines {
 			if err := label(line.x, line.y, line.size, line.text); err != nil {
@@ -64,7 +62,7 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		return fitBookLine(pdf, text, width)
 	}
 
-	baseFrontPages := bookFrontPages(len(contents))
+	baseFrontPages := bookFrontPagesForRows(bookContentsRowCount(contents))
 	frontPages := baseFrontPages + noticesPages
 	owner, name, _ := strings.Cut(edition.repository, "/")
 	sourceLabel, branchLabel, shaLabel, dateLabel := "REPOSITORY", "BRANCH", "COMMIT SHA", "COMMIT DATE"
@@ -115,7 +113,8 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	pdf.AddPage()
 	pdf.SetTextColor(24, 40, 32)
 	rule(120)
-	repository, err := fit(strings.TrimPrefix(repositorySourceURL(edition.repository), "https://"), 13, bookRight-bookLeft)
+	repositoryURL := repositorySourceURL(edition.repository)
+	repository, err := fit(strings.TrimPrefix(repositoryURL, "https://"), 13, bookRight-bookLeft)
 	if err != nil {
 		return 0, err
 	}
@@ -130,10 +129,10 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		bookLine{bookLeft, 346, 10, dateLabel},
 		bookLine{bookLeft, 368, 13, humanTimestamp(edition.committed)},
 		bookLine{bookLeft, 448, 16, "Recovering the source"},
-		bookLine{bookLeft, 474, 11, fmt.Sprintf("Scan calibration page %d and the source pages at 300 DPI in grayscale.", frontPages)},
-		bookLine{bookLeft, 492, 11, "Use the contents to group scans by file."},
-		bookLine{bookLeft, 510, 11, "Recover each file with recover-book and its SHA-256 from the contents."},
-		bookLine{bookLeft, 552, 11, fmt.Sprintf("%d text files across %d source pages", len(contents), sourcePages)},
+		bookLine{bookLeft, 474, 11, "Scan calibration page 3, the contents, and the source pages at 300 DPI in grayscale."},
+		bookLine{bookLeft, 492, 11, "Put the calibration scan first, followed by the contents scans in printed order."},
+		bookLine{bookLeft, 510, 11, "Use recover-book --zip to recover files and verify their checksums."},
+		bookLine{bookLeft, 552, 11, fmt.Sprintf("%d text files across %d source pages", len(contents), len(sourcePages))},
 		bookLine{bookRight - 12, 745, 10, "2"},
 	); err != nil {
 		return 0, err
@@ -166,46 +165,55 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		}
 		pdf.AddExternalLink(art.sourceURL(), bookLeft+bleed, 620+bleed, bookRight-bookLeft, 84)
 	}
+	pdf.AddExternalLink(repositoryURL, bookLeft+bleed, 176+bleed, bookRight-bookLeft, 18)
 	pdf.AddExternalLink(commitURL, bookLeft+bleed, 296+bleed, bookRight-bookLeft, 16)
 
-	for i, entry := range contents {
-		row := i % bookTOCRows
-		if row == 0 {
+	pdf.AddPage()
+	if err := label(bookGridLeft, 66, 22, "Scan calibration"); err != nil {
+		return 0, err
+	}
+	if err := grid(bookHeaderTop, "SB3 CALIBRATION"); err != nil {
+		return 0, err
+	}
+	if err := grid(bookBodyTop, alphabet); err != nil {
+		return 0, err
+	}
+	var rows []string
+	anchors := make(map[int]int, len(contents))
+	for _, entry := range contents {
+		anchors[len(rows)] = entry.start
+		rows = append(rows, bookPathRows(entry.path)...)
+		first := frontPages + entry.start + 1
+		pageRange := strconv.Itoa(first)
+		if entry.pages > 1 {
+			pageRange += "-" + strconv.Itoa(first+entry.pages-1)
+		}
+		rows = append(rows, fmt.Sprintf("H %d %x %s", sourcePages[entry.start].fileID, entry.sha, pageRange))
+	}
+	for i, row := range rows {
+		line := i % bookContentsRows
+		if line == 0 {
 			pdf.AddPage()
-			rule(120)
-			heading := "Table of contents"
-			if i > 0 {
-				heading = "Table of contents (continued)"
+			if err := label(bookGridLeft, 66, 22, "Table of contents"); err != nil {
+				return 0, err
 			}
-			if err := writeLines(
-				bookLine{bookLeft, 103, 28, heading},
-				bookLine{bookLeft, 143, 9, "PATH"},
-				bookLine{bookRight - 58, 143, 9, "PAGE"},
-				bookLine{bookRight - 18, 745, 10, strconv.Itoa(3 + i/bookTOCRows)},
-			); err != nil {
+			if err := grid(bookHeaderTop, bookContentsHeader); err != nil {
+				return 0, err
+			}
+			if err := label(bookGridLeft, 110, 9, "P  File path     H  File ID, SHA-256, and page range"); err != nil {
+				return 0, err
+			}
+			if err := label(bookRight-18, 745, 10, strconv.Itoa(4+i/bookContentsRows)); err != nil {
 				return 0, err
 			}
 		}
-		y := float64(166 + row*bookTOCRowStep)
-		name, err := fit(entry.path, 10, bookRight-bookLeft-70)
-		if err != nil {
+		top := bookContentsTop + line*bookRowHeight
+		if err := grid(top, row); err != nil {
 			return 0, err
 		}
-		first := frontPages + entry.start + 1
-		pages := strconv.Itoa(first)
-		if entry.pages > 1 {
-			pages += "-" + strconv.Itoa(first+entry.pages-1)
+		if start, ok := anchors[i]; ok {
+			pdf.AddInternalLink(bookAnchor(start), bookGridLeft+bleed, float64(top)+bleed, bookRight-bookGridLeft, bookRowHeight)
 		}
-		if err := writeLines(
-			bookLine{bookLeft, y, 10, name},
-			bookLine{bookRight - 58, y, 10, pages},
-			bookLine{bookLeft, y + 10, 8, fmt.Sprintf("%x", entry.sha)},
-		); err != nil {
-			return 0, err
-		}
-		pdf.AddInternalLink(bookAnchor(entry.start), bookLeft+bleed, y-13+bleed, bookRight-bookLeft, 17)
-	}
-	if noticesPages > 0 {
 	}
 	pdf.SetTextColor(0, 0, 0)
 	return frontPages, nil

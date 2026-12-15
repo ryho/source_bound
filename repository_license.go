@@ -34,7 +34,7 @@ type licenseAssessment struct {
 	NoticesIncluded bool               `json:"notices_included,omitempty"`
 }
 
-var allowedPrintLicenses = map[string]bool{
+var supportedPrintLicenses = map[string]bool{
 	"AGPL-3.0": true, "AGPL-3.0-only": true,
 	"MIT": true, "BSD-2-Clause": true, "BSD-3-Clause": true,
 	"BSD-4-Clause": true, "Apache-2.0": true, "ISC": true,
@@ -43,16 +43,9 @@ var allowedPrintLicenses = map[string]bool{
 	"Unlicense": true, "0BSD": true,
 }
 
-var autoApprovedPrintLicenses = map[string]bool{
-	"AGPL-3.0": true, "AGPL-3.0-only": true,
-	"MIT": true, "BSD-2-Clause": true, "BSD-3-Clause": true,
-	"Unlicense": true, "0BSD": true, "MIT-0": true, "ISC": true,
-	"Zlib": true, "CC0-1.0": true,
-}
-
 func (assessment licenseAssessment) autoApproved() bool {
 	return assessment.Status == licenseCandidate && assessment.ExactRootMatch &&
-		assessment.NoticesIncluded && autoApprovedPrintLicenses[assessment.ID]
+		assessment.NoticesIncluded && supportedPrintLicenses[assessment.ID]
 }
 
 var spdxHeader = regexp.MustCompile(`(?im)SPDX-License-Identifier:[ \t]*([^\r\n]+)`)
@@ -223,17 +216,17 @@ func assessRepositoryLicense(archive, selected []sourceFile) licenseAssessment {
 			value := strings.TrimSpace(string(bytes.TrimSuffix(bytes.TrimSpace(match[1]), []byte("*/"))))
 			value = strings.TrimSpace(strings.TrimSuffix(value, "-->"))
 			// The scanner uses the legacy SPDX identifier for a standard AGPL v3 file.
-			if value == "AGPL-3.0-only" && result.ID == "AGPL-3.0" {
+			if result.ID == "AGPL-3.0" && (value == "AGPL-3.0-only" || value == "AGPL-3.0-or-later") {
 				continue
 			}
 			if result.ID == "" || value != result.ID {
 				review = true
-				evidence("Separate or mixed SPDX terms: " + file.name)
+				evidence("Separate or mixed SPDX terms: " + file.name + " (" + value + ")")
 				break
 			}
 		}
 	}
-	if roots == 1 && allowedPrintLicenses[result.ID] && !review {
+	if roots == 1 && supportedPrintLicenses[result.ID] && !review {
 		result.Status = licenseCandidate
 	} else {
 		result.Status = licenseReview
@@ -266,7 +259,7 @@ func (job repositoryJob) licenseMessage(enforce bool) string {
 		return "Manually approved for printing and distribution."
 	}
 	if job.license.autoApproved() && !job.licenseReviewed {
-		return "Automatically approved under the SourceBound license policy. Every volume includes a license and notices appendix."
+		return job.license.ID + " automatically approved. License and notices included in every volume."
 	}
 
 	switch job.license.Status {

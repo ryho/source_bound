@@ -43,6 +43,7 @@ func repositoryHistoryRedirectHTTP(w http.ResponseWriter, r *http.Request) {
 type historyPrint struct {
 	URL, Status, Date, Timestamp, SHA, Branch, Edition, LicenseLabel string
 	Volumes                                                          int
+	LicenseReviewRequired                                            bool
 }
 
 func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, error) {
@@ -59,9 +60,15 @@ func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, erro
 		if _, archive := zipSource(slug); (archive && r.Repository != slug) || (!archive && !strings.EqualFold(r.Repository, slug)) {
 			continue
 		}
-		label := jobFromRecord(r).licenseMessage(jobs.enforceLicense)
+		job := jobFromRecord(r)
 		date := time.Unix(r.Created, 0)
-		data.Prints = append(data.Prints, historyPrint{"/repositories/" + r.ID, r.Status, humanTimestamp(date), date.Format(time.RFC3339), r.SHA, r.Branch, r.Options.Mode, label, len(r.Pages)})
+		data.Prints = append(data.Prints, historyPrint{
+			URL: snapshotPageURL(r.ID), Status: r.Status,
+			Date: humanTimestamp(date), Timestamp: date.Format(time.RFC3339),
+			SHA: r.SHA, Branch: r.Branch, Edition: r.Options.Mode, Volumes: len(r.Pages),
+			LicenseLabel:          job.licenseMessage(jobs.enforceLicense),
+			LicenseReviewRequired: r.Status == "ready" && !job.canDistribute(jobs.enforceLicense),
+		})
 	}
 	return data, nil
 }

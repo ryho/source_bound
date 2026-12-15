@@ -63,10 +63,10 @@ def verify_volumes(base, job):
         for volume in volumes:
             number = volume["number"]
             download = pdf_details(base + volume["pdfUrl"], path)
-            assert download == (volume["pages"], 612.0, 792.0), download
-            print_pages = (max(32, volume["pages"]) + 3) // 4 * 4
+            assert download == (volume["pages"], 630.0, 810.0), download
+            print_pages = volume["pages"]
             assert 32 <= print_pages <= 800
-            root = f'{base}{job["permalink"]}/print-files/{number}'
+            root = f'{base}/repositories/{job["id"]}/print-files/{number}'
             interior = pdf_details(root + "/interior.pdf", path)
             cover = pdf_details(root + "/cover.pdf", path)
             width = int(1242 + (print_pages / 444 + 0.06) * 72 + 0.5)
@@ -90,7 +90,7 @@ def verify_checkout(base, job, count):
         ("shipping_state", "GA"),
         ("shipping_zip", "30303"),
     ] + [("volume", str(number)) for number in selected]
-    endpoint = base + job["permalink"] + "/checkout"
+    endpoint = f'{base}/repositories/{job["id"]}/checkout'
     req = urllib.request.Request(endpoint, data=urllib.parse.urlencode(fields).encode(), headers={"Origin": base})
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=35):

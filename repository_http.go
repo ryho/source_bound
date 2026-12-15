@@ -3,14 +3,13 @@ package main
 import (
 	"context"
 
-	_ "embed"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -21,32 +20,31 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-//go:embed web/repository.html
-var repositoryHTML string
-var repositoryTemplate = template.Must(template.New("repository").Funcs(template.FuncMap{"displayTime": func(s string) string {
-	t, e := time.Parse(time.RFC3339, s)
-	if e != nil {
-		return s
-	}
-	return humanTimestamp(t)
-}}).Parse(repositoryHTML))
+func snapshotPageURL(id string) string {
+	return "/snapshot.html?id=" + url.QueryEscape(id)
+}
 
 func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/repositories/lookup", jobs.lookupHTTP)
 	mux.HandleFunc("GET /v1/repositories/about", jobs.repositoryAboutHTTP)
 	mux.HandleFunc("GET /v1/prints", jobs.repositoryHistoryDataHTTP)
+	mux.HandleFunc("GET /v1/featured", jobs.featuredPrintsHTTP)
 	mux.HandleFunc("POST /v1/repositories", jobs.submitHTTP)
 	mux.HandleFunc("GET /v1/repositories/{id}", jobs.infoHTTP)
 	mux.HandleFunc("GET /v1/repositories/{id}/view", jobs.snapshotViewHTTP)
 	mux.HandleFunc("GET /v1/orders/{id}", jobs.orderViewHTTP)
 	mux.HandleFunc("GET /repositories", repositoryHistoryRedirectHTTP)
 	mux.HandleFunc("GET /prints/{owner}/{name}", jobs.repositoryHistoryHTTP)
-	mux.HandleFunc("GET /repositories/{id}", jobs.pageHTTP)
 	mux.HandleFunc("GET /repositories/{id}/pdf", jobs.downloadHTTP)
 	mux.HandleFunc("GET /repositories/{id}/print-files/{number}/{file}", jobs.downloadPrintFileHTTP)
 	mux.HandleFunc("GET /repositories/{id}/volumes/{number}/pdf", jobs.downloadVolumeHTTP)
 	mux.HandleFunc("GET /orders/{id}", jobs.orderHTTP)
 	if jobs.adminPassword != "" {
+		mux.HandleFunc("GET /admin/{$}", jobs.orderAdmin(func(w http.ResponseWriter, r *http.Request) {
+			writeOrdersPage(w, "admin-home", nil)
+		}))
+		mux.HandleFunc("GET "+featuredAdminPath, jobs.orderAdmin(jobs.featuredAdminHTTP))
+		mux.HandleFunc("POST "+featuredAdminPath, jobs.orderAdmin(jobs.updateFeaturedHTTP))
 		mux.HandleFunc("GET /admin/licenses", jobs.orderAdmin(jobs.licensesHTTP))
 		mux.HandleFunc("GET /admin/licenses/{id}", jobs.orderAdmin(jobs.licenseReviewHTTP))
 		mux.HandleFunc("POST /admin/licenses/{id}", jobs.orderAdmin(jobs.approveLicenseHTTP))
@@ -111,7 +109,7 @@ func (job repositoryJob) apiMessage() *apiv1.RepositoryJob {
 		Id:            job.id,
 		RepositoryUrl: repositorySourceURL(job.repository),
 		Status:        job.status,
-		Permalink:     "/repositories/" + job.id,
+		Permalink:     snapshotPageURL(job.id),
 		Error:         job.message,
 		CreatedAt:     time.Unix(job.createdAt, 0).UTC().Format(time.RFC3339),
 		SourceFiles:   int32(job.sourceFiles),
@@ -126,11 +124,11 @@ func (job repositoryJob) apiMessage() *apiv1.RepositoryJob {
 		message.FinishedAt = time.Unix(job.finishedAt.Int64, 0).UTC().Format(time.RFC3339)
 	}
 	if job.status == "ready" && len(job.volumePages) == 0 {
-		message.PdfUrl = message.Permalink + "/pdf"
+		message.PdfUrl = "/repositories/" + job.id + "/pdf"
 	}
 	for i, pages := range job.volumePages {
 		message.Volumes = append(message.Volumes, &apiv1.RepositoryVolume{
-			Number: int32(i + 1), Pages: int32(pages), PdfUrl: fmt.Sprintf("%s/volumes/%d/pdf", message.Permalink, i+1),
+			Number: int32(i + 1), Pages: int32(pages), PdfUrl: fmt.Sprintf("/repositories/%s/volumes/%d/pdf", job.id, i+1),
 		})
 	}
 	return message
@@ -145,7 +143,7 @@ func (jobs *repositoryJobs) distributionMessage(job repositoryJob) *apiv1.Reposi
 	message.LicenseId = job.license.ID
 	message.LicenseMessage = job.licenseMessage(jobs.enforceLicense)
 	if jobs.checkout != nil && job.canDistribute(jobs.enforceLicense) && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job)) {
-		message.LicenseMessage += " Print checkout is available. Choose volumes and printing options for a current quote."
+		message.LicenseMessage += " Checkout is available."
 	}
 	if !job.canDistribute(jobs.enforceLicense) {
 		message.PdfUrl = ""
@@ -221,47 +219,6 @@ func (jobs *repositoryJobs) infoHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeProtoJSON(w, http.StatusOK, jobs.distributionMessage(job))
-}
-
-func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
-	job, err := jobs.find(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	var checkoutPrice, checkoutNotice string
-	if jobs.checkout != nil && job.status == "ready" && job.canDistribute(jobs.enforceLicense) && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job)) {
-		checkoutPrice = jobs.checkout.displayPrice()
-		switch r.URL.Query().Get("checkout") {
-		case "returned":
-			checkoutNotice = "You returned from test checkout. Stripe confirms payment separately."
-		case "cancelled":
-			checkoutNotice = "Checkout cancelled."
-		}
-	}
-	type links struct {
-		Number          int
-		Interior, Cover string
-	}
-	var files []links
-	for i := range job.printFileCount {
-		if job.canDistribute(jobs.enforceLicense) {
-			p := printFilePath(job.id, i+1)
-			files = append(files, links{i + 1, p + "/interior.pdf", p + "/cover.pdf"})
-		}
-	}
-	data := struct {
-		*apiv1.RepositoryJob
-		Repository, HistoryURL, CheckoutPrice, CheckoutNotice string
-		PrintFiles                                            []links
-		QuoteShipping                                         bool
-		Archive                                               bool
-	}{jobs.distributionMessage(job), job.repository, snapshotHistoryURL(job.repository), checkoutPrice, checkoutNotice, files, checkoutQuoteFieldsEnabled(jobs.checkout), isZipSource(job.repository)}
-	if err := repositoryTemplate.Execute(w, data); err != nil {
-		log.Printf("render repository page: %v", err)
-	}
 }
 
 func (jobs *repositoryJobs) downloadHTTP(w http.ResponseWriter, r *http.Request) {

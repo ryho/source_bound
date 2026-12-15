@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"reflect"
+	"slices"
 	"time"
 )
 
@@ -74,7 +76,7 @@ func (jobs *repositoryJobs) pdf(ctx context.Context, id string) (string, []byte,
 	if r.Status != "ready" || len(r.Pages) != 1 {
 		return "", nil, errNotFound
 	}
-	b, err := jobs.readArtifact(ctx, r.Prefix, 1, "download", nil)
+	b, err := jobs.readArtifact(ctx, r.Prefix, 1, r.downloadArtifactName(), nil)
 	return r.Repository, b, err
 }
 func (jobs *repositoryJobs) volumePDF(ctx context.Context, id string, n int) (string, []byte, error) {
@@ -85,7 +87,7 @@ func (jobs *repositoryJobs) volumePDF(ctx context.Context, id string, n int) (st
 	if r.Status != "ready" || n < 1 || n > len(r.Pages) {
 		return "", nil, errNotFound
 	}
-	b, err := jobs.readArtifact(ctx, r.Prefix, n, "download", nil)
+	b, err := jobs.readArtifact(ctx, r.Prefix, n, r.downloadArtifactName(), nil)
 	return r.Repository, b, err
 }
 func (jobs *repositoryJobs) claim(ctx context.Context) (repositoryClaim, error) {
@@ -215,6 +217,16 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 }
 
 func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c repositoryClaim, volumes []repositoryVolume, status, message string, count, skipped int, e repositoryEdition, date, omissions, prefix string, license licenseAssessment) error {
+	var history []storedRecord
+	if status == "ready" && len(volumes) > 0 && e.repository != "" && e.sha != "" && !license.autoApproved() {
+		lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+		var err error
+		history, err = jobs.store.listRepository(lookup, e.repository)
+		cancel()
+		if err != nil {
+			log.Printf("look up prior license approvals for %s: %v", c.id, err)
+		}
+	}
 	return jobs.store.update(ctx, "snapshot", c.id, func(r *storedRecord) error {
 		if r.Status != "running" || r.Attempt != c.attempt {
 			return errConflict
@@ -234,13 +246,32 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 		r.ReviewedAt = 0
 		r.Finished = time.Now().Unix()
 		r.Lease = 0
+		r.PrintOnly = len(volumes) > 0
 		r.Pages = nil
 		r.PrintPages = nil
 		if err := json.Unmarshal([]byte(omissions), &r.Omitted); err != nil {
 			return err
 		}
+		for _, prior := range history {
+			if prior.ID == r.ID || prior.Status != "ready" || !prior.Reviewed ||
+				prior.ReviewBasis == "" || !jobFromRecord(prior).canDistribute(true) ||
+				prior.ReviewedAt <= r.ReviewedAt || prior.SHA != r.SHA ||
+				prior.SourceFiles != r.SourceFiles || prior.Options.Mode != r.Options.Mode ||
+				!slices.Equal(prior.Options.Include, r.Options.Include) ||
+				!slices.Equal(prior.Options.Exclude, r.Options.Exclude) ||
+				!slices.Equal(prior.Omitted, r.Omitted) || !reflect.DeepEqual(prior.License, r.License) {
+				continue
+			}
+			r.Reviewed = true
+			r.ReviewedAt = prior.ReviewedAt
+			r.ReviewBasis = prior.ReviewBasis
+			r.ReviewAtCostOnly = prior.ReviewAtCostOnly
+		}
+		if r.ReviewAtCostOnly {
+			r.AtCost = true
+		}
 		for _, v := range volumes {
-			r.Pages = append(r.Pages, v.pages)
+			r.Pages = append(r.Pages, v.printPages)
 			r.PrintPages = append(r.PrintPages, v.printPages)
 		}
 		return nil

@@ -42,7 +42,7 @@ func TestDynamoLifecycleAndConcurrency(t *testing.T) {
 	if err = store.put(ctx, &stale); !errors.Is(err, errConflict) {
 		t.Fatalf("stale write accepted: %v", err)
 	}
-	volumes := []repositoryVolume{{pages: 12, printPages: 32, pdf: []byte("pdf"), printInterior: []byte("interior"), printCover: []byte("cover")}, {pages: 22, printPages: 32, pdf: []byte("second")}}
+	volumes := []repositoryVolume{{printPages: 32, printInterior: []byte("interior"), printCover: []byte("cover")}, {printPages: 32, printInterior: []byte("second")}}
 	prefix := "tests/" + job.id
 	if err = jobs.uploadArtifacts(ctx, prefix, volumes); err != nil {
 		t.Fatal(err)

@@ -13,11 +13,21 @@ function commitBadge(sha,parent,iconOnly=false){
  if(iconOnly)badge.setAttribute('aria-label',hash);else el('code',shortSHA(hash),badge);
 }
 async function json(path,options){const response=await fetch(API+path,options);const data=await response.json().catch(()=>null);if(!response.ok||!data)throw new Error(data?.message||`Request failed (${response.status})`);return data}
+function showRepositoryDescription(url){
+ if(new URL(url).pathname.toLowerCase().endsWith('.zip'))return;
+ const description=el('p');
+ description.hidden=true;
+ json('/v1/repositories/about?'+new URLSearchParams({url})).then(data=>{
+  if(!data.description)return;
+  description.textContent=data.description;
+  description.hidden=false;
+ }).catch(()=>{});
+}
 async function repository(){
  const url=params.get('url');if(!url)throw new Error('Repository URL is missing.');
  const history=await json('/v1/prints?'+new URLSearchParams({repository:url}));
- document.title=history.Repository+' · Source Bound';el('h1',history.Repository);const description=el('p','');
- if (!url.toLowerCase().endsWith('.zip')) json('/v1/repositories/about?'+new URLSearchParams({url})).then(data=>description.textContent=data.description||'').catch(()=>{});
+ document.title=history.Repository+' · Source Bound';el('h1',history.Repository);
+ showRepositoryDescription(history.RepositoryURL);
  const archive = new URL(history.RepositoryURL).pathname.toLowerCase().endsWith('.zip');
  link(archive ? 'Download source ZIP' : 'View on GitHub',history.RepositoryURL);
  el('h2','Print history');if(!history.Prints?.length)el('p','No PDFs have been generated yet. Create your first edition below.');
@@ -25,12 +35,12 @@ async function repository(){
   const list=el('ul');list.className='print-history';
   const dateFormat=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
   for(const run of history.Prints){
-   const item=el('li',undefined,list);const id=run.URL.split('/').pop();
+   const item=el('li',undefined,list);
    if(run.SHA)commitBadge(run.SHA,item,true);
    const content=el('span',undefined,item);
    const edition=run.Edition==='full'?'Full Edition':'Source Edition';
-   const status=(run.Status||'').replace(/^./,letter=>letter.toUpperCase());
-   const entry=link(`${edition} · ${status} · `,`snapshot.html?id=${encodeURIComponent(id)}`,content);
+   const status=run.LicenseReviewRequired ? 'License review required' : (run.Status||'').replace(/^./,letter=>letter.toUpperCase());
+   const entry=link(`${edition} · ${status} · `,run.URL.replace(/^\//,''),content);
    const date=new Date(run.Timestamp);
    const time=el('time',Number.isNaN(date.getTime())?run.Date:dateFormat.format(date),entry);
    if(!Number.isNaN(date.getTime()))time.dateTime=date.toISOString();
@@ -59,12 +69,30 @@ async function repository(){
 async function snapshot(){
  const id=params.get('id');if(!id)throw new Error('Snapshot ID is missing.');
  const job=await json('/v1/repositories/'+encodeURIComponent(id)+'/view');app.replaceChildren();document.title=job.repository+' · Source Bound';
- el('h1',job.repository);link('Repository page','repository.html?'+new URLSearchParams({url:job.repositoryUrl}));el('h2',job.status==='ready'?'PDFs ready':job.status==='failed'?'Could not generate PDFs':job.status==='running'?'Generating PDFs…':'Queued');
- if(job.error)el('p',job.error);if(job.licenseMessage)el('p',job.licenseMessage);
+ el('h1',job.repository);
+ showRepositoryDescription(job.repositoryUrl);
+ link('Repository page','repository.html?'+new URLSearchParams({url:job.repositoryUrl}));
+ const hasDownloads = job.printFileCount > 0;
+ const status = {ready:'PDFs ready', failed:'Could not generate PDFs', running:'Generating PDFs…', queued:'Queued'};
+ if(job.licenseReviewRequired)el('h2','License review required');
+ else if(job.status !== 'ready' || !hasDownloads)el('h2',status[job.status] || 'Queued');
+ if(job.error)el('p',job.error);
  if(job.commitSha)commitBadge(job.commitSha,el('p',new URL(job.repositoryUrl).pathname.toLowerCase().endsWith('.zip')?'Archive SHA-256: ':'Commit: '));
- for(const volume of job.volumes||[]){const p=el('p');if(volume.pdfUrl)link(`Download volume ${volume.number} · ${volume.pages} pages`,API+volume.pdfUrl,p);else p.textContent=`Volume ${volume.number} · ${volume.pages} pages`}
- if(job.pdfUrl)link('Download PDF',API+job.pdfUrl);
- if(job.printFileCount){const details=el('details');el('summary','Production PDFs',details);for(let n=1;n<=job.printFileCount;n++){const p=el('p',`Volume ${n}: `,details);link('Interior',`${API}/repositories/${encodeURIComponent(id)}/print-files/${n}/interior.pdf`,p);el('span',' · ',p);link('Cover',`${API}/repositories/${encodeURIComponent(id)}/print-files/${n}/cover.pdf`,p)}}
+ if(job.licenseId)el('p','License: '+job.licenseId);
+ if(job.licenseReviewRequired)el('p','If you own the project and it has no license, add a file named LICENSE at the project root and generate a new snapshot. Consider the MIT License if you want to allow reuse and redistribution.');
+ if(hasDownloads){
+  el('h2','Download PDFs');
+  const list=el('ul');
+  list.className='volume-downloads';
+  for(let number=1;number<=job.printFileCount;number++){
+   const pages=job.printPageCounts?.[number-1];
+   const row=el('li',`Volume ${number}${pages ? ' · '+pages+' pages' : ''} · `,list);
+   const base=`${API}/repositories/${encodeURIComponent(id)}/print-files/${number}`;
+   link('Interior',base+'/interior.pdf',row);
+   row.append(' · ');
+   link('Cover',base+'/cover.pdf',row);
+  }
+ }
  if(job.checkoutAvailable){el('h2','Order a printed copy');el('p','Choose your volumes, printing options, and delivery service. Review a current price before payment.');link('Choose print options','checkout.html?id='+encodeURIComponent(id)).className='button-link'}
  if(job.omittedFiles?.length){const details=el('details');el('summary',`${job.omittedFiles.length} omitted files`,details);for(const file of job.omittedFiles)el('p',file,details)}
  if(job.status==='queued'||job.status==='running')setTimeout(()=>snapshot().catch(error=>el('p',error.message)),3000);

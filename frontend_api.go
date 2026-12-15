@@ -23,14 +23,16 @@ func (jobs *repositoryJobs) snapshotViewHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	data["repository"] = job.repository
+	canDistribute := job.canDistribute(jobs.enforceLicense)
+	data["licenseReviewRequired"] = job.status == "ready" && !canDistribute
 	data["printFileCount"] = 0
-	if job.canDistribute(jobs.enforceLicense) {
+	if canDistribute {
 		data["printFileCount"] = job.printFileCount
+		data["printPageCounts"] = job.printPages
 	}
-	available := job.status == "ready" && job.canDistribute(jobs.enforceLicense) && jobs.checkout != nil && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job))
+	available := job.status == "ready" && canDistribute && jobs.checkout != nil && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job))
 	data["checkoutAvailable"] = available
 	if available {
-		data["printPageCounts"] = job.printPages
 		data["pricingMode"] = "quote"
 		data["quoteShipping"] = checkoutQuoteFieldsEnabled(jobs.checkout)
 	}

@@ -1,0 +1,50 @@
+{{define "featured-admin"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Featured prints · Source Bound</title>
+  {{template "styles" .}}
+</head>
+<body><main>
+  <nav><a href="/">Source Bound</a> · <a href="/admin/licenses">License reviews</a> · <a href="/admin/orders">Fulfillment orders</a></nav>
+  <h1>Featured prints</h1>
+  <p>Choose the print runs shown on the homepage. Only runs approved for distribution appear publicly.</p>
+  {{if .Featured}}
+    <ol>
+    {{range .Featured}}
+      <li>
+        <article>
+          <h2><a href="/snapshot.html?id={{.ID}}">{{.Repository}}</a></h2>
+          <p>{{.Edition}}{{if not .Available}} · Hidden from homepage{{end}}</p>
+          <form method="post">
+            <input type="hidden" name="review_token" value="{{$.Token}}">
+            <input type="hidden" name="snapshot" value="{{.ID}}">
+            <label>Title <input name="title" maxlength="120" placeholder="{{.Repository}}" value="{{.Title}}"></label>
+            <label>Subtitle <input name="subtitle" maxlength="200" value="{{.Subtitle}}"></label>
+            <label>Description <textarea name="description" maxlength="2000">{{.Description}}</textarea></label>
+            <button name="action" value="copy">Save text</button>
+            <button name="action" value="up">Move up</button>
+            <button name="action" value="down">Move down</button>
+            <button name="action" value="remove">Remove</button>
+          </form>
+        </article>
+      </li>
+    {{end}}
+    </ol>
+  {{else}}<p>No featured prints yet.</p>{{end}}
+  {{if .Full}}
+    <p>Remove a featured print to add another.</p>
+  {{else if .Available}}
+    <form method="post">
+      <input type="hidden" name="review_token" value="{{.Token}}">
+      <label for="featured-snapshot">Print run</label>
+      <select id="featured-snapshot" name="snapshot" required>
+        <option value="">Choose an approved print run</option>
+        {{range .Available}}<option value="{{.ID}}">{{.Repository}} · {{.Edition}} · {{.ID}}</option>{{end}}
+      </select>
+      <button name="action" value="add">Feature print</button>
+    </form>
+  {{else}}<p>No other approved print runs are available.</p>{{end}}
+</main></body>
+</html>{{end}}

@@ -42,7 +42,7 @@
           {{range .Prints}}
             <li>
               <a href="{{.URL}}">{{if eq .Edition "source"}}Source edition{{else}}Full repository{{end}} · <time datetime="{{.Timestamp}}">{{.Date}}</time></a>
-              <p class="meta">{{if eq .Status "ready"}}{{if .Volumes}}{{.Volumes}} volumes{{else}}PDF ready{{end}}{{else if eq .Status "running"}}Processing{{else if eq .Status "queued"}}Queued{{else}}Failed{{end}}{{if .LicenseLabel}} · {{.LicenseLabel}}{{end}}{{if .Branch}} · {{.Branch}}{{end}}{{if .SHA}} · <code>{{.SHA}}</code>{{end}}</p>
+              <p class="meta">{{if .LicenseReviewRequired}}License review required{{else if eq .Status "ready"}}{{if .Volumes}}{{.Volumes}} volumes{{else}}PDF ready{{end}}{{else if eq .Status "running"}}Processing{{else if eq .Status "queued"}}Queued{{else}}Failed{{end}}{{if .LicenseLabel}} · {{.LicenseLabel}}{{end}}{{if .Branch}} · {{.Branch}}{{end}}{{if .SHA}} · <code>{{.SHA}}</code>{{end}}</p>
             </li>
           {{end}}
         </ol>

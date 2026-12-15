@@ -21,7 +21,7 @@
   {{template "styles" .}}
 </head>
 <body><main>
-  <nav><a href="/">Source Bound</a> · <a href="/repositories/{{.Snapshot}}">Back to snapshot</a></nav>
+  <nav><a href="/">Source Bound</a> · <a href="/snapshot.html?id={{.Snapshot}}">Back to snapshot</a></nav>
   <article>
     <h1>{{.Repository}}</h1>
     <p role="status">{{.Status}}</p>
@@ -47,7 +47,7 @@
   {{template "styles" .}}
 </head>
 <body><main>
-  <nav><a href="/">Source Bound</a> · <a href="/admin/licenses">License reviews</a></nav>
+  <nav><a href="/">Source Bound</a> · <a href="/admin/licenses">License reviews</a> · <a href="/admin/featured">Featured prints</a></nav>
   <h1>Fulfillment orders</h1>
   {{range .Orders}}
   <article>
@@ -62,5 +62,23 @@
     {{end}}
   </article>
   {{else}}<p>No paid orders yet.</p>{{end}}
+</main></body>
+</html>{{end}}
+
+{{define "admin-home"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · Source Bound</title>
+  {{template "styles" .}}
+</head>
+<body><main>
+  <nav><a href="/">Source Bound</a></nav>
+  <h1>Admin</h1>
+  <ul>
+    <li><a href="/admin/licenses">License review</a></li>
+    <li><a href="/admin/orders">Print orders</a></li>
+    <li><a href="/admin/featured">Featured prints</a></li>
+  </ul>
 </main></body>
 </html>{{end}}

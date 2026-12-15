@@ -81,7 +81,7 @@ func (jobs *repositoryJobs) uploadArtifacts(ctx context.Context, prefix string, 
 		for _, file := range []struct {
 			name string
 			data []byte
-		}{{"download", volume.pdf}, {"interior", volume.printInterior}, {"cover", volume.printCover}} {
+		}{{"interior", volume.printInterior}, {"cover", volume.printCover}} {
 			if err := jobs.artifacts.put(ctx, artifactKey(prefix, i+1, file.name), file.data); err != nil {
 				return fmt.Errorf("upload volume %d %s: %w", i+1, file.name, err)
 			}

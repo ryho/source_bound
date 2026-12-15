@@ -125,7 +125,7 @@ func TestCoverArtworkInAllVolumePDFs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, data := range map[string][]byte{"download": volumes[0].pdf, "interior": volumes[0].printInterior, "cover": volumes[0].printCover} {
+	for name, data := range map[string][]byte{"interior": volumes[0].printInterior, "cover": volumes[0].printCover} {
 		if !bytes.Contains(data, art.jpeg) {
 			t.Fatalf("%s does not embed the selected image", name)
 		}

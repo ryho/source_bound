@@ -4,12 +4,46 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestSharedHomepage(t *testing.T) {
+	handler := apiHandler(nil)
+	for _, path := range []string{"/", "/site/", "/footer.js", "/footer.css", "/recover.js"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s returned %d", path, response.Code)
+		}
+		if (path == "/" || path == "/site/") && !strings.Contains(response.Body.String(), `id="recover-form"`) {
+			t.Fatalf("%s did not serve the shared homepage", path)
+		}
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/?repository=owner%2Frepo", nil))
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/repositories?url=owner%2Frepo" {
+		t.Fatalf("legacy repository redirect: %d %q", response.Code, response.Header().Get("Location"))
+	}
+}
+
+func TestAdminLandingRedirect(t *testing.T) {
+	handler := apiHandler(&repositoryJobs{adminPassword: "test-password"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest("GET", "/admin", nil))
+	if response.Code != http.StatusTemporaryRedirect || response.Header().Get("Location") != "/admin/" {
+		t.Fatalf("admin redirect: %d %q", response.Code, response.Header().Get("Location"))
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest("GET", "/admin/", nil))
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("admin landing page without credentials: %d", response.Code)
+	}
+}
 
 func TestNewRepositoryPageCanGeneratePDFs(t *testing.T) {
 	endpoint := os.Getenv("SOURCEBOUND_TEST_DYNAMODB_ENDPOINT")

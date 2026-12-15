@@ -1,0 +1,18 @@
+.site-footer {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d6d7c9;
+  color: #4e5b50;
+}
+
+.site-footer p {
+  margin: .35rem 0;
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  border: 0;
+  padding: .35rem 0;
+}

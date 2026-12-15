@@ -335,6 +335,11 @@ Resources:
             CachedMethods: [GET, HEAD]
             CachePolicyId: !Ref ApiCache
             OriginRequestPolicyId: !Ref ApiForwarding
+          - PathPattern: '/admin'
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            CachePolicyId: !Ref ApiCache
+            OriginRequestPolicyId: !Ref ApiForwarding
           - PathPattern: '/healthz'
             TargetOriginId: api
             ViewerProtocolPolicy: https-only

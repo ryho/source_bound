@@ -22,7 +22,7 @@ func TestHardcoverCoverRetainsPDFPanels(t *testing.T) {
 			t.Fatal(err)
 		}
 		size := gopdf.Rect{W: 1490, H: 918}
-		cover, err := renderHardcoverCover(source, pages, size)
+		cover, err := renderHardcoverCover(source, pages, size, "test/example", 1)
 		if err != nil {
 			t.Fatalf("%d pages: %v", pages, err)
 		}
@@ -33,11 +33,11 @@ func TestHardcoverCoverRetainsPDFPanels(t *testing.T) {
 		if len(boxes) != 1 || boxes[1]["/MediaBox"]["w"] != size.W || boxes[1]["/MediaBox"]["h"] != size.H {
 			t.Fatalf("incorrect hardcover size: %+v", boxes)
 		}
-		if _, err := renderHardcoverCover(source, pages+100, size); err == nil {
+		if _, err := renderHardcoverCover(source, pages+100, size, "test/example", 1); err == nil {
 			t.Fatal("mismatched paperback accepted")
 		}
 	}
-	if _, err := renderHardcoverCover([]byte("not a PDF"), 32, gopdf.Rect{W: 1490, H: 918}); err == nil {
+	if _, err := renderHardcoverCover([]byte("not a PDF"), 32, gopdf.Rect{W: 1490, H: 918}, "test/example", 1); err == nil {
 		t.Fatal("invalid PDF accepted")
 	}
 }

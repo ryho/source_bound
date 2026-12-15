@@ -28,6 +28,9 @@ type optionalTimestamp struct {
 // Each snapshot and order is an independently versioned aggregate. Payment and
 // fulfillment state share one order item, so their transitions are atomic.
 type storedRecord struct {
+	PrintOnly                                               bool                    `json:"print_only,omitempty"`
+	FeaturedIDs                                             []string                `json:"featured_ids,omitempty"`
+	FeaturedItemCopy                                        map[string]featuredCopy `json:"featured_item_copy,omitempty"`
 	ID, Kind, Repository, Snapshot, Status, Message         string
 	Branch, SHA, CommitDate                                 string
 	Created, Finished, Lease, Attempt                       int64

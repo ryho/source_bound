@@ -159,7 +159,7 @@ func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Req
 		LicenseFiles                                                 []licenseReviewFile
 		CanApprove, Archive, AtCost, ReviewAtCostOnly                bool
 		ReviewBasis, ApprovalToken, PricingToken                     string
-	}{job.repository, "/repositories/" + job.id, source, reviewURL, job.license.ID, job.licenseMessage(true),
+	}{job.repository, snapshotPageURL(job.id), source, reviewURL, job.license.ID, job.licenseMessage(true),
 		job.license.Evidence, files, jobs.licenseReviewFiles(r.Context(), job), !job.canDistribute(true) && job.printFileCount > 0, archive, job.atCost, job.reviewAtCostOnly, job.reviewBasis, jobs.adminReviewToken(reviewURL), jobs.adminReviewToken(reviewURL + "/pricing")})
 }
 

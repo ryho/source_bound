@@ -21,7 +21,8 @@ func TestReadmeFollowsNoticesInPDF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, pdf := range map[string][]byte{"preview": volumes[0].pdf, "print": volumes[0].printInterior} {
+	{
+		name, pdf := "interior", volumes[0].printInterior
 		file := filepath.Join(t.TempDir(), name+".pdf")
 		if err := os.WriteFile(file, pdf, 0600); err != nil {
 			t.Fatal(err)

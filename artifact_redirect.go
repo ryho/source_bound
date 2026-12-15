@@ -5,6 +5,13 @@ import (
 	"net/http"
 )
 
+func (r storedRecord) downloadArtifactName() string {
+	if r.PrintOnly {
+		return "interior"
+	}
+	return "download"
+}
+
 type directArtifactDownloads interface {
 	publicDownloadURL(context.Context, string) (string, error)
 }
@@ -27,6 +34,9 @@ func (jobs *repositoryJobs) redirectArtifact(w http.ResponseWriter, r *http.Requ
 	if snapshot.Status != "ready" || snapshot.Prefix == "" || number < 1 || number > count || (single && count != 1) {
 		writeJobError(w, errNotFound)
 		return true
+	}
+	if name == "download" {
+		name = snapshot.downloadArtifactName()
 	}
 	location, err := storage.publicDownloadURL(r.Context(), artifactKey(snapshot.Prefix, number, name))
 	if err != nil {

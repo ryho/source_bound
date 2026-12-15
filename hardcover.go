@@ -19,7 +19,7 @@ const hardcoverCoverName = "cover-hardcover-v1"
 // Retain the existing artwork and typography as vector PDF panels. Only the
 // back/front panels are reused: the paperback spine and bleed are discarded.
 // Lulu supplies the complete casewrap size, including its wrap and spine.
-func renderHardcoverCover(source []byte, pages int, size gopdf.Rect) (data []byte, err error) {
+func renderHardcoverCover(source []byte, pages int, size gopdf.Rect, repository string, number int) (data []byte, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			data = nil
@@ -43,16 +43,20 @@ func renderHardcoverCover(source []byte, pages int, size gopdf.Rect) (data []byt
 	template := pdf.ImportPageStream(&stream, 1, "/MediaBox")
 	top := (size.H - pageHeight) / 2
 	front := size.W - top - pageWidth
-	pdf.SetFillColor(255, 255, 255)
-	pdf.RectFromUpperLeftWithStyle(0, 0, size.W, size.H, "F")
 	pdf.SetFillColor(235, 234, 222)
-	pdf.RectFromUpperLeftWithStyle(size.W/2, 0, size.W/2, size.H, "F")
+	pdf.RectFromUpperLeftWithStyle(0, 0, size.W, size.H, "F")
 	for _, panel := range []struct{ target, source float64 }{{top, paperbackBleed}, {front, expected.W - paperbackBleed - pageWidth}} {
 		x := panel.target
 		pdf.SaveGraphicsState()
 		pdf.ClipPolygon([]gopdf.Point{{X: x, Y: top}, {X: x + pageWidth, Y: top}, {X: x + pageWidth, Y: top + pageHeight}, {X: x, Y: top + pageHeight}})
 		pdf.UseImportedTemplate(template, x-panel.source, top-paperbackBleed, expected.W, expected.H)
 		pdf.RestoreGraphicsState()
+	}
+	// The 0.125-inch board overhang on the outer edge of each panel
+	// consumes part of the space between the imported Letter panels.
+	spineWidth := front - top - pageWidth - 2*9
+	if err := drawCoverSpine(&pdf, repository, number, pages, size, spineWidth); err != nil {
+		return nil, err
 	}
 	return pdf.GetBytesPdfReturnErr()
 }
@@ -100,7 +104,7 @@ func (jobs *repositoryJobs) prepareHardcover(ctx context.Context, snapshot store
 	if err != nil {
 		return err
 	}
-	cover, err := renderHardcoverCover(source, snapshot.PrintPages[number-1], size)
+	cover, err := renderHardcoverCover(source, snapshot.PrintPages[number-1], size, snapshot.Repository, number)
 	if err != nil {
 		return err
 	}

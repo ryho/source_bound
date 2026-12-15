@@ -4,12 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Source Bound</title>
+  <link rel="stylesheet" href="footer.css">
   <script src="config.js"></script>
+  <script src="footer.js" defer></script>
   <script src="recover.js" defer></script>
+  <script src="featured.js" defer></script>
   <style>
     :root { font-family: system-ui, sans-serif; color: #202722; background: #f3f1e9; }
     body { max-width: 50rem; margin: 0 auto; padding: 3rem 1rem; }
     h1 { font: 500 clamp(2.75rem, 8vw, 5.5rem)/1 Georgia, serif; color: #285442; }
+    header h1 { margin-bottom: .35rem; }
+    header p { margin-top: 0; }
+    #why-print h2 { margin-top: 0; }
     form, section { background: #fcfbf6; border: 1px solid #d6d7c9; border-radius: .5rem; padding: 1.5rem; margin: 1rem 0; }
     input, button { font: inherit; padding: .65rem; }
     input { width: min(100%, 34rem); box-sizing: border-box; }
@@ -17,7 +23,14 @@
     button:disabled { opacity: .6; }
     a { color: #285442; font-weight: 650; }
     li { margin: .6rem 0; }
+    #featured-prints ul { padding-left: 1.25rem; }
+    #featured-prints li + li { margin-top: 1rem; }
+    #featured-prints p { margin: .25rem 0; }
+    #recover-form { background: transparent; border: 0; padding: 0; }
+    #recover-form label { display: block; margin: .75rem 0 .35rem; }
+    #recover-form button { display: block; margin-top: 1rem; }
     .muted { color: #4e5b50; }
+    label[for="repository"] { display: block; margin-bottom: .65rem; }
   </style>
 </head>
 <body>
@@ -26,28 +39,45 @@
     <p>Turn source code repositories into printable, recoverable books.</p>
   </header>
 
+  <section id="why-print" aria-labelledby="why-print-heading">
+    <h2 id="why-print-heading">Why print source code?</h2>
+    <blockquote>
+      <p>“Why publish an entire book (and a big one at that) comprised mainly of boring source code for a computer program? Well, there are some really good reasons. It concerns your civil liberties, and requires a bit of explaining, but it's actually quite an interesting story.”</p>
+      <footer>— Philip Zimmermann, <a href="https://philzimmermann.com/EN/essays/BookPreface.html">preface to <cite>PGP Source Code and Internals</cite></a></footer>
+    </blockquote>
+    <p>A professor once showed me a copy of <em>PGP Source Code and Internals</em>. MIT Press published it in 1995, when the U.S. restricted exports of encryption software and included it on the U.S. Munitions List. Zimmermann figured it would be harder to restrict a book people could find in a library or bookstore. And if you had the book, you could scan the pages and get the code back. <a href="https://philzimmermann.com/EN/essays/BookPreface.html">Zimmermann’s preface</a></p>
+    <p>I started Source Bound in 2020, when GitHub had taken down youtube-dl, a project to download video from YouTube, after a complaint from the recording industry. It eventually restored the project, but while it was gone, I kept coming back to the idea behind the PGP book. What would it take to make a copy of a project that I could keep on a shelf and turn back into source files later? <a href="https://github.blog/news-insights/policy-news-and-insights/standing-up-for-developers-youtube-dl-is-back/">GitHub on youtube-dl</a></p>
+    <p>This year's discussions around control of AI gave me a reason to finish Source Bound. The proposed TRACE Act brought me back to the question that got me started. Under the bill, platforms would have to collect identifying information before letting people download “certain artificial intelligence models, agents, and tools”. I suspect this is just the beginning of a bigger conversation about how much control we’ll have over the AI we use, and how much will rest with a handful of companies and institutions. <a href="https://www.govinfo.gov/content/pkg/BILLS-119hr11301ih/html/BILLS-119hr11301ih.htm">TRACE Act proposal</a></p>
+    <p>Source Bound is what came out of that first attempt in 2020. Give it a snapshot of a software project and it turns it into a book you can read offline, write in, and scan when you want to work with that version of the code again.</p>
+  </section>
+
   <form id="lookup">
-    <label for="repository">GitHub repository or HTTPS ZIP URL</label><br>
+    <label for="repository">GitHub repository or ZIP URL</label>
     <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
     <button>Look up repository</button>
     <p id="status" class="muted" role="status"></p>
   </form>
 
-  <form id="recover-form">
-    <h2>Recover a file from a scan</h2>
-    <p id="scan-help">Upload one upright SB1 or SB2 page scanned at 300 DPI. Use PNG or JPEG, up to 4 MiB.</p>
-    <label for="scan-file">Scan image</label><br>
-    <input id="scan-file" name="file" type="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.gif,.bmp,.webp" aria-describedby="scan-help" required>
-    <button type="submit">Recover file</button>
-    <p id="recover-status" role="status" aria-live="polite"></p>
-    <a id="recover-download" download="recovered" hidden>Download recovered file</a>
-    <details>
-      <summary>Recovering an SB3 repository book?</summary>
-      <p>Current repository PDFs use SB3. Use the book's scan calibration page and the file's SHA-256 from the table of contents with the local command:</p>
-      <pre style="overflow-x:auto"><code>sourcebound recover-book calibration.png SHA256 output.txt page1.png page2.png</code></pre>
-      <p>Include all pages of that file, even if they span volumes. SB3 recovery and larger uploads are not yet available through this web form.</p>
-    </details>
-  </form>
+  <section id="featured-prints" hidden aria-labelledby="featured-heading">
+    <h2 id="featured-heading">Featured prints</h2>
+    <ul></ul>
+  </section>
+
+  <section id="book-recovery" aria-labelledby="recover-heading">
+    <h2 id="recover-heading">Recover files from a printed book</h2>
+    <p>Scan full pages upright at 300 DPI in grayscale and save as PNG or JPEG. Put the calibration page first, then the table of contents pages in printed order, then all pages of the files you want to recover. Number the scan filenames in that order before selecting them.</p>
+    <form id="recover-form">
+      <label for="scan-file">Scan images (up to 10 files and 4 MiB total)</label>
+      <input id="scan-file" name="scans" type="file" accept="image/png,image/jpeg" multiple required>
+      <button type="submit">Recover ZIP</button>
+      <p id="recover-status" role="status" aria-live="polite"></p>
+      <a id="recover-download" download="recovered.zip" hidden>Download ZIP</a>
+    </form>
+    <h3>Recover larger files with the command line</h3>
+    <p>Get the <a href="https://github.com/ryho/source_bound#build-the-recovery-cli">Source Bound CLI source code and build instructions on GitHub</a>.</p>
+    <p>Pass the calibration and contents scans first, followed by the source scans. Include every page of each file, even when it spans volumes.</p>
+    <pre style="overflow-x:auto"><code>sourcebound recover-book --zip recovered.zip calibration.png contents.png scan-1.png scan-2.png</code></pre>
+  </section>
 
   <script>
     // Set window.SOURCEBOUND_API before this script if the API is hosted elsewhere.

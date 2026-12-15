@@ -204,7 +204,7 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 	var title string
 	var frontPages int
 	if edition != nil {
-		frontPages, err = addBookFrontMatter(&pdf, label, *edition, contents, len(pages), volume, volumes, bleed, len(appendix))
+		frontPages, err = addBookFrontMatter(&pdf, label, *edition, bookGrid, contents, pages, volume, volumes, bleed, len(appendix))
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +217,7 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 			if err := label(bookGridLeft, 66, 22, title); err != nil {
 				return nil, err
 			}
-			if err := label(510, 745, 9, fmt.Sprintf("%d / %d", bookFrontPages(len(contents))+i+1, frontPages+len(pages)+padding)); err != nil {
+			if err := label(510, 745, 9, fmt.Sprintf("%d / %d", bookFrontPagesForRows(bookContentsRowCount(contents))+i+1, frontPages+len(pages)+padding)); err != nil {
 				return nil, err
 			}
 			if err := pdf.SetFont("Listing", "", 9); err != nil {
@@ -232,16 +232,7 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 				}
 			}
 		}
-		pdf.AddPage()
-		if err := label(bookGridLeft, 66, 22, "Scan calibration"); err != nil {
-			return nil, err
-		}
-		if err := bookGrid(bookHeaderTop, "SB3 CALIBRATION"); err != nil {
-			return nil, err
-		}
-		if err := bookGrid(bookBodyTop, alphabet); err != nil {
-			return nil, err
-		}
+
 	}
 	for i, page := range pages {
 		if i > 0 || frontPages > 0 {
@@ -251,18 +242,42 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 			pdf.SetXY(left+bleed, 36+bleed)
 			pdf.SetAnchor(bookAnchor(i))
 		}
-		if i == 0 || page.title != pages[i-1].title {
-			title, err = fitTitle(page.title)
+		if edition != nil {
+			comment := commentForFile(page.title)
+			pageNumber := fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages)+padding)
+			if comment.close != "" {
+				pageNumber += " " + comment.close
+			}
+			const right = pageWidth - bookGridLeft
+			const baseline = 39
+			const size = 11
+			if err := pdf.SetFont("Title", "", size); err != nil {
+				return nil, err
+			}
+			if err := pdf.SetCharSpacing(0); err != nil {
+				return nil, err
+			}
+			numberWidth, err := pdf.MeasureTextWidth(pageNumber)
 			if err != nil {
 				return nil, err
 			}
-		}
-		if edition != nil {
-			if err := label(bookGridLeft, 39, 13, title); err != nil {
+			commentWidth, err := pdf.MeasureTextWidth(comment.open + " ")
+			if err != nil {
+				return nil, err
+			}
+			numberX := right - numberWidth
+			name, err := fitBookLine(&pdf, page.title, numberX-bookGridLeft-commentWidth-16)
+			if err != nil {
+				return nil, err
+			}
+			if err := label(bookGridLeft, baseline, size, comment.open+" "+comment.escape(name)); err != nil {
+				return nil, err
+			}
+			if err := label(numberX, baseline, size, pageNumber); err != nil {
 				return nil, err
 			}
 			header := fmt.Sprintf("SB3 %d %d %d %d %x", page.fileID, page.part, page.parts, len(page.rows), page.newlines)
-			if err := bookGrid(bookHeaderTop, header); err != nil {
+			if err := bookGrid(bookHeaderTop, comment.wrap(header)); err != nil {
 				return nil, err
 			}
 			for j, row := range page.rows {
@@ -270,10 +285,13 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 					return nil, err
 				}
 			}
-			if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages)+len(appendix)+padding)); err != nil {
+			continue
+		}
+		if i == 0 || page.title != pages[i-1].title {
+			title, err = fitTitle(page.title)
+			if err != nil {
 				return nil, err
 			}
-			continue
 		}
 		header := fmt.Sprintf("SB2 %d %x", len(page.rows), page.newlines)
 		format := "2"
