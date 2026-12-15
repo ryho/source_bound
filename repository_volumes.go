@@ -97,7 +97,7 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 		readme = readmeIndex(files, isZipSource(edition.repository))
 		files = promoteSourceFile(files, readme)
 	}
-	pages, contents, err := paginateFiles(files, true)
+	pages, contents, err := paginateFiles(files)
 	if err != nil {
 		return nil, err
 	}

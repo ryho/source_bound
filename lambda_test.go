@@ -111,7 +111,7 @@ func TestLambdaStreamRenderAndDownloadAuthorization(t *testing.T) {
 	}
 	jobs.artifacts = &testRedirectStorage{}
 	res := httptest.NewRecorder()
-	apiHandler(jobs).ServeHTTP(res, httptest.NewRequest("GET", "/repositories/"+job.id+"/pdf", nil))
+	apiHandler(jobs).ServeHTTP(res, httptest.NewRequest("GET", printFilePath(job.id, 1)+"/interior.pdf", nil))
 	if res.Code != 303 || !strings.HasPrefix(res.Header().Get("Location"), "https://files.example/") {
 		t.Fatalf("redirect %d %s", res.Code, res.Body.String())
 	}
@@ -119,7 +119,7 @@ func TestLambdaStreamRenderAndDownloadAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	res = httptest.NewRecorder()
-	apiHandler(jobs).ServeHTTP(res, httptest.NewRequest("GET", "/repositories/"+job.id+"/pdf", nil))
+	apiHandler(jobs).ServeHTTP(res, httptest.NewRequest("GET", printFilePath(job.id, 1)+"/interior.pdf", nil))
 	if res.Code != 403 || res.Header().Get("Location") != "" {
 		t.Fatal("download bypassed license gate")
 	}

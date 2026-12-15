@@ -263,7 +263,7 @@ func (jobs *repositoryJobs) claimOrder(ctx context.Context, id string) (fulfillm
 			r.LuluStatus = "needs_review"
 			return nil
 		}
-		if r.LuluStatus != "awaiting_payment" || r.Paid == 0 || !r.Address.complete() || (c.snapshot != "" && r.Snapshot != c.snapshot) || (c.generatedFiles() && !supportedPrintPackage(r.Package)) {
+		if r.LuluStatus != "awaiting_payment" || r.Paid == 0 || !r.Address.complete() || (c.generatedFiles() && !supportedPrintPackage(r.Package)) {
 			return errConflict
 		}
 		r.LuluStatus = "submitting"

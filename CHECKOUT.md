@@ -26,7 +26,7 @@ The default margin is $5/book. The reserve defaults to 2.9% plus $0.30/order.
 These are pricing assumptions, not a guarantee of every payment method's fees.
 Books and delivery are itemized; Stripe Tax estimates customer tax before the
 redirect and confirms it in Checkout. No extra supplier charges are collected
-after payment. No fixed $24.50/volume price is used for generated Lulu books.
+after payment.
 
 Configure `SOURCEBOUND_PRINT_MARGIN_CENTS` and `SOURCEBOUND_PAYMENT_RESERVE_BPS`
 locally; on AWS use SAM parameters `PrintMarginCents` and `PaymentReserveBPS`.

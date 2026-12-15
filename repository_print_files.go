@@ -48,7 +48,7 @@ func (jobs *repositoryJobs) servePrintFile(w http.ResponseWriter, r *http.Reques
 	if file == hardcoverCoverName+".pdf" {
 		name = hardcoverCoverName
 	}
-	if jobs.redirectArtifact(w, r, number, name, false) {
+	if jobs.redirectArtifact(w, r, number, name) {
 		return
 	}
 	var data []byte

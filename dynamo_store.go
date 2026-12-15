@@ -28,7 +28,6 @@ type optionalTimestamp struct {
 // Each snapshot and order is an independently versioned aggregate. Payment and
 // fulfillment state share one order item, so their transitions are atomic.
 type storedRecord struct {
-	PrintOnly                                               bool                    `json:"print_only,omitempty"`
 	FeaturedIDs                                             []string                `json:"featured_ids,omitempty"`
 	FeaturedItemCopy                                        map[string]featuredCopy `json:"featured_item_copy,omitempty"`
 	ID, Kind, Repository, Snapshot, Status, Message         string
@@ -37,7 +36,7 @@ type storedRecord struct {
 	SourceFiles, SkippedFiles                               int
 	Options                                                 editionOptions
 	Omitted                                                 []string
-	Pages, PrintPages                                       []int
+	PrintPages                                              []int
 	Prefix                                                  string
 	License                                                 licenseAssessment
 	Reviewed, AtCost, ReviewAtCostOnly                      bool
@@ -51,6 +50,7 @@ type storedRecord struct {
 	Copies                                                  int
 	UnitAmounts                                             []int64
 	PrintOption, CheckoutURL                                string
+	QuoteTokenHash, OrderViewToken                          string
 	QuoteExpires, SessionExpires                            int64
 	Paid, LuluID, RefreshAt, ClaimUntil                     int64
 	LuluPaidCents                                           int64
@@ -86,7 +86,27 @@ func openDynamo(ctx context.Context) (*dynamoStore, error) {
 	})
 	s := &dynamoStore{client: client, table: table}
 	if endpoint != "" {
-		_, err = client.CreateTable(ctx, &dynamodb.CreateTableInput{TableName: &table, BillingMode: types.BillingModePayPerRequest, AttributeDefinitions: []types.AttributeDefinition{{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS}, {AttributeName: aws.String("kind"), AttributeType: types.ScalarAttributeTypeS}, {AttributeName: aws.String("created"), AttributeType: types.ScalarAttributeTypeN}}, KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}}, GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{IndexName: aws.String("by-kind"), KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("kind"), KeyType: types.KeyTypeHash}, {AttributeName: aws.String("created"), KeyType: types.KeyTypeRange}}, Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll}}}})
+		definitions := []types.AttributeDefinition{
+			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("created"), AttributeType: types.ScalarAttributeTypeN},
+		}
+		var indexes []types.GlobalSecondaryIndex
+		for _, attribute := range []string{"kind", "repoKey", "work"} {
+			definitions = append(definitions, types.AttributeDefinition{AttributeName: aws.String(attribute), AttributeType: types.ScalarAttributeTypeS})
+			indexes = append(indexes, types.GlobalSecondaryIndex{
+				IndexName: aws.String("by-" + attribute),
+				KeySchema: []types.KeySchemaElement{
+					{AttributeName: aws.String(attribute), KeyType: types.KeyTypeHash},
+					{AttributeName: aws.String("created"), KeyType: types.KeyTypeRange},
+				},
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+			})
+		}
+		_, err = client.CreateTable(ctx, &dynamodb.CreateTableInput{
+			TableName: &table, BillingMode: types.BillingModePayPerRequest,
+			AttributeDefinitions: definitions, GlobalSecondaryIndexes: indexes,
+			KeySchema: []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}},
+		})
 		var exists *types.ResourceInUseException
 		if err != nil && !errors.As(err, &exists) {
 			return nil, err
@@ -94,7 +114,7 @@ func openDynamo(ctx context.Context) (*dynamoStore, error) {
 		if err = dynamodb.NewTableExistsWaiter(client).Wait(ctx, &dynamodb.DescribeTableInput{TableName: &table}, 20*time.Second); err != nil {
 			return nil, err
 		}
-		if err = s.ensureLocalIndexes(ctx); err != nil {
+		if err = s.waitLocalIndexes(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -126,6 +146,21 @@ func (s *dynamoStore) get(ctx context.Context, kind, id string) (storedRecord, e
 	return decodeRecord(out.Item)
 }
 func (s *dynamoStore) put(ctx context.Context, r *storedRecord) error {
+	return s.putRecord(ctx, r, nil)
+}
+
+func (s *dynamoStore) putOrder(ctx context.Context, order *storedRecord) error {
+	snapshot, err := s.get(ctx, "snapshot", order.Snapshot)
+	if err != nil {
+		return err
+	}
+	if snapshot.Status != "ready" {
+		return errConflict
+	}
+	return s.putRecord(ctx, order, &snapshot)
+}
+
+func (s *dynamoStore) putRecord(ctx context.Context, r *storedRecord, snapshot *storedRecord) error {
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -149,7 +184,28 @@ func (s *dynamoStore) put(ctx context.Context, r *storedRecord) error {
 		input.ConditionExpression = aws.String("version = :v")
 		input.ExpressionAttributeValues = map[string]types.AttributeValue{":v": &types.AttributeValueMemberN{Value: fmt.Sprint(r.Version)}}
 	}
-	_, err = s.client.PutItem(ctx, input)
+	if snapshot == nil {
+		_, err = s.client.PutItem(ctx, input)
+	} else {
+		_, err = s.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+			TransactItems: []types.TransactWriteItem{
+				{ConditionCheck: &types.ConditionCheck{
+					TableName: &s.table, Key: recordKey("snapshot", snapshot.ID),
+					ConditionExpression:       aws.String("version = :v"),
+					ExpressionAttributeValues: map[string]types.AttributeValue{":v": &types.AttributeValueMemberN{Value: fmt.Sprint(snapshot.Version)}},
+				}},
+				{Put: &types.Put{TableName: &s.table, Item: item, ConditionExpression: input.ConditionExpression, ExpressionAttributeValues: input.ExpressionAttributeValues}},
+			},
+		})
+		var canceled *types.TransactionCanceledException
+		if errors.As(err, &canceled) {
+			for _, reason := range canceled.CancellationReasons {
+				if aws.ToString(reason.Code) == "ConditionalCheckFailed" {
+					return errConflict
+				}
+			}
+		}
+	}
 	var conflict *types.ConditionalCheckFailedException
 	if errors.As(err, &conflict) {
 		return errConflict

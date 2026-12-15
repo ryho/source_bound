@@ -18,11 +18,10 @@ const luluSandbox = "https://api.sandbox.lulu.com"
 const luluShippingLevel = "MAIL"
 
 type luluConfig struct {
-	key, secret, snapshot, interiorURL, coverURL, packageID string
-	client                                                  *http.Client
-	volumeFiles                                             []luluVolumeFiles
-	artifactOrigin                                          string
-	s3Artifacts                                             bool
+	key, secret, packageID string
+	client                 *http.Client
+	artifactOrigin         string
+	s3Artifacts            bool
 }
 
 type luluVolumeFiles struct {
@@ -38,15 +37,10 @@ func loadLuluSettings(client *http.Client, setting func(string) string) (*luluCo
 	c := &luluConfig{
 		key:            setting("LULU_CLIENT_KEY"),
 		secret:         setting("LULU_CLIENT_SECRET"),
-		snapshot:       setting("SOURCEBOUND_LULU_SNAPSHOT_ID"),
-		interiorURL:    setting("SOURCEBOUND_LULU_INTERIOR_URL"),
-		coverURL:       setting("SOURCEBOUND_LULU_COVER_URL"),
-		packageID:      setting("SOURCEBOUND_LULU_POD_PACKAGE_ID"),
 		client:         client,
 		artifactOrigin: strings.TrimSuffix(setting("SOURCEBOUND_LULU_ARTIFACT_ORIGIN"), "/"),
 	}
-	manifest := setting("SOURCEBOUND_LULU_VOLUME_FILES")
-	if c.artifactOrigin == "" && manifest == "" && c.key == "" && c.secret == "" && c.snapshot == "" && c.interiorURL == "" && c.coverURL == "" && c.packageID == "" {
+	if c.artifactOrigin == "" && c.key == "" && c.secret == "" {
 		return nil, nil
 	}
 	c.s3Artifacts = setting("SOURCEBOUND_S3_BUCKET") != ""
@@ -57,35 +51,10 @@ func loadLuluSettings(client *http.Client, setting func(string) string) (*luluCo
 			return nil, errors.New("SOURCEBOUND_LULU_ARTIFACT_ORIGIN requires a public HTTPS origin")
 		}
 	}
-	if c.generatedFiles() {
-		if c.key == "" || c.secret == "" || c.interiorURL != "" || c.coverURL != "" || manifest != "" ||
-			(c.packageID != "" && c.packageID != paperbackPackage) {
-			return nil, errors.New("generated Lulu files require sandbox credentials and use the Source Bound US Letter paperback package")
-		}
-		c.packageID = paperbackPackage
-		return c, nil
+	if c.key == "" || c.secret == "" || !c.generatedFiles() {
+		return nil, errors.New("Lulu requires sandbox credentials and S3 storage or a public HTTPS artifact origin")
 	}
-	if c.key == "" || c.secret == "" || c.snapshot == "" || c.packageID == "" {
-		return nil, errors.New("Lulu sandbox requires client credentials, a snapshot ID, and a POD package ID")
-	}
-	files := []luluVolumeFiles{{InteriorURL: c.interiorURL, CoverURL: c.coverURL}}
-	if manifest != "" {
-		if c.interiorURL != "" || c.coverURL != "" {
-			return nil, errors.New("configure either Lulu volume files or single-book PDF URLs")
-		}
-		if err := json.Unmarshal([]byte(manifest), &c.volumeFiles); err != nil || len(c.volumeFiles) < 2 {
-			return nil, errors.New("SOURCEBOUND_LULU_VOLUME_FILES requires an ordered JSON array of at least two volume file pairs")
-		}
-		files = c.volumeFiles
-	}
-	for _, pair := range files {
-		for _, asset := range []string{pair.InteriorURL, pair.CoverURL} {
-			u, err := url.Parse(asset)
-			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-				return nil, errors.New("Lulu sandbox requires HTTPS interior and cover PDF URLs")
-			}
-		}
-	}
+	c.packageID = paperbackPackage
 	return c, nil
 }
 
@@ -94,13 +63,7 @@ func (c *luluConfig) generatedFiles() bool {
 }
 
 func (c *luluConfig) supports(job repositoryJob) bool {
-	if c.generatedFiles() {
-		if job.artifactPrefix == "" && c.artifactOrigin == "" {
-			return false
-		}
-		return (c.snapshot == "" || c.snapshot == job.id) && job.printFileCount == max(1, len(job.volumePages))
-	}
-	return c.snapshot == job.id && len(c.volumeFiles) == len(job.volumePages)
+	return c.generatedFiles() && (job.artifactPrefix != "" || c.artifactOrigin != "") && job.printFileCount > 0
 }
 
 type stripeShipping struct {
@@ -233,62 +196,36 @@ func (jobs *repositoryJobs) luluOrderItems(ctx context.Context, orderID, snapsho
 		return nil, err
 	}
 	volumes := order.Volumes
-	if c.generatedFiles() {
-		if !supportedPrintPackage(order.Package) {
-			return nil, errors.New("Unsupported saved print option")
-		}
-		selected := *c
-		selected.packageID = order.Package
-		c = &selected
-		if len(volumes) == 0 {
-			volumes = []int{1}
-		}
-		snapshotRecord, err := jobs.store.get(ctx, "snapshot", snapshot)
-		if err != nil {
-			return nil, err
-		}
-		prefix := snapshotRecord.Prefix
-		items := make([]luluLineItem, 0, len(volumes))
-		for _, number := range volumes {
-			repository, pdf, err := jobs.repositoryPrintFile(ctx, snapshot, number, false)
-			if err != nil {
-				return nil, err
-			}
-			if err := jobs.prepareHardcover(ctx, snapshotRecord, number, order.Package); err != nil {
-				return nil, err
-			}
-			files, err := jobs.luluGeneratedFileURLs(ctx, snapshot, prefix, number, order.Package)
-			if err != nil {
-				return nil, err
-			}
-			item := c.lineItem(fmt.Sprintf("%s-%d", snapshot, number), fmt.Sprintf("%s · Volume %d", repository, number), files, pdf)
-			item.Quantity = max(1, order.Copies)
-			items = append(items, item)
-		}
-		return items, nil
+	if !supportedPrintPackage(order.Package) {
+		return nil, errors.New("Unsupported saved print option")
 	}
+	selected := *c
+	selected.packageID = order.Package
+	c = &selected
 	if len(volumes) == 0 {
-		if len(c.volumeFiles) != 0 {
-			return nil, errors.New("single-book Lulu files are no longer configured")
-		}
-		repository, pdf, err := jobs.pdf(ctx, c.snapshot)
-		if err != nil {
-			return nil, err
-		}
-		files := luluVolumeFiles{InteriorURL: c.interiorURL, CoverURL: c.coverURL}
-		return []luluLineItem{c.lineItem(c.snapshot, repository, files, pdf)}, nil
+		volumes = []int{1}
 	}
+	snapshotRecord, err := jobs.store.get(ctx, "snapshot", snapshot)
+	if err != nil {
+		return nil, err
+	}
+	prefix := snapshotRecord.Prefix
 	items := make([]luluLineItem, 0, len(volumes))
 	for _, number := range volumes {
-		if number < 1 || number > len(c.volumeFiles) {
-			return nil, fmt.Errorf("Lulu files unavailable for volume %d", number)
-		}
-		repository, pdf, err := jobs.volumePDF(ctx, c.snapshot, number)
+		repository, pdf, err := jobs.repositoryPrintFile(ctx, snapshot, number, false)
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, c.lineItem(fmt.Sprintf("%s-%d", c.snapshot, number),
-			fmt.Sprintf("%s · Volume %d", repository, number), c.volumeFiles[number-1], pdf))
+		if err := jobs.prepareHardcover(ctx, snapshotRecord, number, order.Package); err != nil {
+			return nil, err
+		}
+		files, err := jobs.luluGeneratedFileURLs(ctx, snapshot, prefix, number, order.Package)
+		if err != nil {
+			return nil, err
+		}
+		item := c.lineItem(fmt.Sprintf("%s-%d", snapshot, number), fmt.Sprintf("%s · Volume %d", repository, number), files, pdf)
+		item.Quantity = max(1, order.Copies)
+		items = append(items, item)
 	}
 	return items, nil
 }

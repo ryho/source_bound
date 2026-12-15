@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -108,7 +110,8 @@ func (jobs *repositoryJobs) quoteCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, 502, "Could not estimate sales tax. Please try again.")
 		return
 	}
-	order := storedRecord{ID: rand.Text(), Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(),
+	quoteSecret := rand.Text()
+	order := storedRecord{ID: rand.Text(), Kind: "order", QuoteTokenHash: fmt.Sprintf("%x", sha256.Sum256([]byte(quoteSecret))), OrderViewToken: rand.Text(), Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(),
 		Volumes: volumes, Copies: copies, AtCost: quote.atCost, UnitAmounts: quote.unitAmounts, PrintOption: option.Label, Package: option.Package,
 		Amount: quote.booksAmount(), Shipping: quote.shipping, Cost: quote.vendorCost, Destination: quote.destination,
 		ShippingLevel: quote.shippingLevel, ShippingName: quote.shippingName, Tax: tax, Total: quote.booksAmount() + quote.shipping + tax, QuoteExpires: time.Now().Add(15 * time.Minute).Unix(), LuluStatus: "awaiting_payment"}
@@ -116,7 +119,7 @@ func (jobs *repositoryJobs) quoteCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, 400, "The selected books exceed the checkout amount limit.")
 		return
 	}
-	if err := jobs.store.put(r.Context(), &order); err != nil {
+	if err := jobs.store.putOrder(r.Context(), &order); err != nil {
 		writeJobError(w, err)
 		return
 	}
@@ -131,14 +134,23 @@ func (jobs *repositoryJobs) quoteCheckoutHTTP(w http.ResponseWriter, r *http.Req
 	for i, n := range volumes {
 		lines = append(lines, line{n, quote.linePages[i], copies, quote.unitAmounts[i], quote.unitAmounts[i] * int64(copies)})
 	}
-	writeFrontendJSON(w, map[string]any{"quoteId": order.ID, "expiresAt": order.QuoteExpires, "lines": lines, "printOption": option.Label,
+	writeFrontendJSON(w, map[string]any{"quoteId": order.ID + "." + quoteSecret, "expiresAt": order.QuoteExpires, "lines": lines, "printOption": option.Label,
 		"booksCents": order.Amount, "shippingCents": order.Shipping, "taxCents": tax, "totalCents": order.Total, "shippingLevel": quote.shippingLevel, "shippingOptions": quote.services, "sandbox": true, "atCost": quote.atCost})
 }
 
-func (jobs *repositoryJobs) checkoutSavedQuote(w http.ResponseWriter, r *http.Request, job repositoryJob, id string) {
+func (jobs *repositoryJobs) checkoutSavedQuote(w http.ResponseWriter, r *http.Request, job repositoryJob, token string) {
+	id, secret, ok := strings.Cut(token, ".")
+	if !ok || !validOrderCredential(id) || !validOrderCredential(secret) {
+		writeAPIError(w, http.StatusNotFound, "Quote not found.")
+		return
+	}
 	order, err := jobs.store.get(r.Context(), "order", id)
 	if err != nil {
 		writeJobError(w, err)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(order.QuoteTokenHash), []byte(fmt.Sprintf("%x", sha256.Sum256([]byte(secret))))) != 1 {
+		writeAPIError(w, http.StatusNotFound, "Quote not found.")
 		return
 	}
 	if order.Snapshot != job.id || (order.Session == "" && order.AtCost != job.atCost) || order.QuoteExpires == 0 || order.QuoteExpires < time.Now().Unix() || order.Paid > 0 || !supportedPrintPackage(order.Package) || len(order.UnitAmounts) != len(order.Volumes) {
@@ -149,19 +161,16 @@ func (jobs *repositoryJobs) checkoutSavedQuote(w http.ResponseWriter, r *http.Re
 		http.Redirect(w, r, order.CheckoutURL, http.StatusSeeOther)
 		return
 	}
-	if err := jobs.store.update(r.Context(), "order", order.ID, func(saved *storedRecord) error {
-		if saved.SessionExpires == 0 {
-			saved.SessionExpires = time.Now().Add(31 * time.Minute).Unix()
+	if order.SessionExpires == 0 {
+		order.SessionExpires = time.Now().Add(31 * time.Minute).Unix()
+		if err := jobs.store.putOrder(r.Context(), &order); err != nil {
+			writeJobError(w, err)
+			return
 		}
-		order.SessionExpires = saved.SessionExpires
-		return nil
-	}); err != nil {
-		writeJobError(w, err)
-		return
 	}
 	quote := printQuote{shipping: order.Shipping, vendorCost: order.Cost, destination: order.Destination, shippingLevel: order.ShippingLevel,
 		unitAmounts: order.UnitAmounts, copies: order.Copies, optionLabel: order.PrintOption, sessionExpires: order.SessionExpires, shippingName: order.ShippingName}
-	session, err := jobs.checkout.createSession(r.Context(), job, order.ID, order.Volumes, quote)
+	session, err := jobs.checkout.createSession(r.Context(), job, order.ID, order.OrderViewToken, order.Volumes, quote)
 	if err != nil {
 		log.Printf("Create quoted checkout for %s: %v", order.ID, err)
 		writeAPIError(w, 502, "Could not open Stripe Checkout. Please try again.")

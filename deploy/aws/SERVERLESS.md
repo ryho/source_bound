@@ -17,7 +17,7 @@ function's reserved concurrency to zero, which would disable invocations.
 After the regional quota permits it, WorkerConcurrency=2 and RefreshConcurrency=1
 restore the intended per-function caps. Without reservations, functions share
 the account's unreserved concurrency; there is no two-worker global cap.
-Larger workloads can later use Fargate tasks without changing the API. A
+A
 CloudWatch alarm flags worker events sent to the failure queue. Inspect that
 queue and the worker logs if a job stays queued or running. After fixing a
 failure, requeue the snapshot through a new print run; reconcile ambiguous
@@ -63,11 +63,8 @@ values, and avoid saving literal credentials in samconfig.toml or shell history.
 Configure the Stripe webhook endpoint at SiteURL + `/v1/stripe/webhook`.
 The app still requires Stripe test keys and uses Lulu's sandbox endpoints.
 
-Set EnableAdmin=true and AdminPassword (at least 20 characters) to enable admin routes. The static
-pages are index.html, repository.html, snapshot.html and order.html. Existing
-server-rendered repository, order, and protected admin routes remain available
-through Lambda as compatibility paths. Stripe currently returns to that order
-route. No custom domain is needed initially; use the supplied CloudFront domain.
+Set EnableAdmin=true and AdminPassword (at least 20 characters) to enable admin routes. The website serves static pages for repository history, snapshots, checkout, and order status.
+Stripe returns buyers to the static order page. No custom domain is needed initially.
 
 For frontend updates, upload the files and invalidate affected CloudFront paths,
 or wait for their cache entries to expire. Build and deploy the Lambda package
@@ -117,8 +114,18 @@ downloads and rendering duration determine the variable bill. Add an AWS Budget
 alert in the account before a public launch. It reports spending and does not
 place a hard ceiling on charges.
 
-API Gateway throttles at 10 requests/second with a burst of 20. Optional worker
-and refresh reservations can be enabled after checking the regional quota.
+API Gateway throttles at 10 requests/second with a burst of 20. PDF submissions
+also use atomic DynamoDB counters: four per source address per UTC hour and
+40 per UTC day across the site. IPv6 addresses are grouped by /64. Rejected
+admissions return HTTP 429 with a Retry-After header. Valid submissions consume
+quota before GitHub lookup and rendering. DynamoDB TTL removes expired counters.
+Optional worker and refresh reservations can be enabled after checking the
+regional quota.
+
+Set `WorkerFailureEmail` to subscribe an inbox to the worker failure queue alarm.
+The recipient must confirm the subscription through the AWS SNS email. The alarm
+sends email when it enters the ALARM state because the queue has a visible
+message.
 These are initial controls for a hobby deployment; adjust them
 after measuring actual usage. Duplicate stream deliveries are expected, and job
 claims/payment state use conditional writes. Interrupted Lulu submissions are
@@ -127,12 +134,11 @@ held for review to prevent an automatic duplicate order.
 Public PDF downloads receive 15-minute signed S3 redirects after the license
 gate. Lulu receives its own longer-lived S3 URLs. The Go API does not transfer
 the public PDF body on AWS. API Gateway/Lambda request payload limits still apply
-to the old scan-upload endpoint; large scans should use the local CLI until a
+to scan uploads; large scans should use the local CLI until a
 direct-upload workflow is added.
 
 This template creates a fresh DynamoDB table with by-kind, by-repoKey and by-work
-indexes. Do not repoint it at an older table without adding and backfilling those
-indexes. DynamoDB Local creates/backfills them automatically when needed.
+indexes. DynamoDB Local creates those indexes automatically.
 
 Before going public, verify API Gateway, CloudFront, stream delivery, alarms,
 Stripe webhooks and Lulu PDF fetching in the deployed AWS account. Local tests

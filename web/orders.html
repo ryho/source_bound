@@ -12,33 +12,6 @@
 </style>
 {{end}}
 
-{{define "order"}}<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  {{if .Refresh}}<meta http-equiv="refresh" content="10">{{end}}
-  <title>Order status · Source Bound</title>
-  {{template "styles" .}}
-</head>
-<body><main>
-  <nav><a href="/">Source Bound</a> · <a href="/snapshot.html?id={{.Snapshot}}">Back to snapshot</a></nav>
-  <article>
-    <h1>{{.Repository}}</h1>
-    <p role="status">{{.Status}}</p>
-    <dl>
-      <dt>Order reference</dt><dd><code>{{.ID}}</code></dd>
-      <dt>Volumes</dt><dd>{{range $i, $number := .Volumes}}{{if $i}}, {{end}}{{$number}}{{else}}1{{end}}</dd>
-      <dt>Books</dt><dd>{{.Subtotal}}</dd>
-      <dt>Shipping</dt><dd>{{.Shipping}}</dd>
-      {{if .Tax}}<dt>Tax</dt><dd>{{.Tax}}</dd>{{end}}
-      {{if .Total}}<dt>Paid</dt><dd>{{.Total}}</dd>{{end}}
-      {{if .LuluPaid}}<dt>Paid to Lulu</dt><dd>{{.LuluPaid}}</dd>{{end}}
-      {{if .VendorStatus}}<dt>Lulu status</dt><dd>{{.VendorStatus}}</dd>{{end}}
-    </dl>
-  </article>
-</main></body>
-</html>{{end}}
-
 {{define "admin"}}<!doctype html>
 <html lang="en">
 <head>
@@ -51,7 +24,8 @@
   <h1>Fulfillment orders</h1>
   {{range .Orders}}
   <article>
-    <h2><a href="/orders/{{.ID}}">{{.Repository}}</a></h2>
+    <h2>{{.Repository}}</h2>
+    <p>Order <code>{{.ID}}</code></p>
     <p>{{.Status}}{{if .VendorStatus}} · {{.VendorStatus}}{{end}}</p>
     <p>Paid {{.Total}}{{if .LuluPaid}} · Paid to Lulu {{.LuluPaid}}{{else if .VendorCost}} · Lulu quote {{.VendorCost}}{{end}}{{if .LuluJob}} · Lulu job {{.LuluJob}}{{end}}</p>
     {{if .ReconcileToken}}

@@ -79,7 +79,10 @@ async function snapshot(){
  if(job.error)el('p',job.error);
  if(job.commitSha)commitBadge(job.commitSha,el('p',new URL(job.repositoryUrl).pathname.toLowerCase().endsWith('.zip')?'Archive SHA-256: ':'Commit: '));
  if(job.licenseId)el('p','License: '+job.licenseId);
- if(job.licenseReviewRequired)el('p','If you own the project and it has no license, add a file named LICENSE at the project root and generate a new snapshot. Consider the MIT License if you want to allow reuse and redistribution.');
+ if(job.licenseReviewRequired){
+  const help=el('p','If you own the project and it has no license, add a file named LICENSE at the project root and generate a new snapshot. Consider the MIT License if you want to allow reuse and redistribution. ');
+  link('GitHub’s guide to adding a license', 'https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-license-to-a-repository',help);
+ }
  if(hasDownloads){
   el('h2','Download PDFs');
   const list=el('ul');
@@ -97,5 +100,5 @@ async function snapshot(){
  if(job.omittedFiles?.length){const details=el('details');el('summary',`${job.omittedFiles.length} omitted files`,details);for(const file of job.omittedFiles)el('p',file,details)}
  if(job.status==='queued'||job.status==='running')setTimeout(()=>snapshot().catch(error=>el('p',error.message)),3000);
 }
-async function order(){const id=params.get('id');if(!id)throw new Error('Order ID is missing.');const data=await json('/v1/orders/'+encodeURIComponent(id));app.replaceChildren();el('h1','Your order');el('h2',data.Status);el('p',data.Repository);el('p','Volumes: '+(data.Volumes?.join(', ')||'1'));if(data.PrintOption)el('p',data.PrintOption);el('p','Copies of each volume: '+(data.Copies||1));for(const field of ['Subtotal','Shipping','Tax','Total'])if(data[field])el('p',field+': '+data[field]);if(data.LuluPaid)el('p','Paid to Lulu: '+data.LuluPaid);link('View snapshot','snapshot.html?id='+encodeURIComponent(data.Snapshot));if(data.Refresh)setTimeout(()=>order().catch(error=>el('p',error.message)),10000)}
+async function order(){const id=params.get('id');const token=new URLSearchParams(location.hash.slice(1)).get('token');if(!id||!token)throw new Error('Open the private order link from checkout.');const data=await json('/v1/orders/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+token}});app.replaceChildren();el('h1','Your order');el('h2',data.Status);el('p',data.Repository);el('p','Volumes: '+(data.Volumes?.join(', ')||'1'));if(data.PrintOption)el('p',data.PrintOption);el('p','Copies of each volume: '+(data.Copies||1));for(const field of ['Subtotal','Shipping','Tax','Total'])if(data[field])el('p',field+': '+data[field]);link('View snapshot','snapshot.html?id='+encodeURIComponent(data.Snapshot));if(data.Refresh)setTimeout(()=>order().catch(error=>el('p',error.message)),10000)}
 const page=document.body.dataset.page;(page==='checkout'?checkoutPage:({repository,snapshot,order}[page]||(()=>Promise.reject(new Error('Unknown page')))))().catch(error=>el('p',error.message));

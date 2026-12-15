@@ -11,7 +11,7 @@ func TestRepositoryVolumesPreserveSplitFile(t *testing.T) {
 	// One more source page than fits alongside the volume's front matter.
 	count := maxPaperbackPages - bookFrontPages(1) + 1
 	data := []byte(strings.Repeat("source\n", count*bookRows))
-	pages, contents, err := paginateFiles([]sourceFile{{name: "large.txt", data: data}}, true)
+	pages, contents, err := paginateFiles([]sourceFile{{name: "large.txt", data: data}})
 	if err != nil {
 		t.Fatal(err)
 	}

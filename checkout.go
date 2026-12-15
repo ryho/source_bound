@@ -168,12 +168,12 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		}
 	}
 	orderID := rand.Text()
-	record := storedRecord{ID: orderID, Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, ShippingLevel: quote.shippingLevel, Cost: quote.vendorCost, Destination: quote.destination, Copies: quote.copies, UnitAmounts: quote.unitAmounts, PrintOption: quote.optionLabel}
-	if err := jobs.store.put(ctx, &record); err != nil {
+	record := storedRecord{ID: orderID, Kind: "order", OrderViewToken: rand.Text(), Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, ShippingLevel: quote.shippingLevel, Cost: quote.vendorCost, Destination: quote.destination, Copies: quote.copies, UnitAmounts: quote.unitAmounts, PrintOption: quote.optionLabel}
+	if err := jobs.store.putOrder(ctx, &record); err != nil {
 		writeJobError(w, err)
 		return
 	}
-	session, err := c.createSession(ctx, job, orderID, volumes, quote)
+	session, err := c.createSession(ctx, job, orderID, record.OrderViewToken, volumes, quote)
 	if err != nil {
 		log.Printf("create Stripe Checkout Session for order %s: %v", orderID, err)
 		writeAPIError(w, http.StatusBadGateway, "Could not open Stripe Checkout. Return to the repository page and try again.")
@@ -229,12 +229,12 @@ type stripeCheckoutSession struct {
 	URL string `json:"url"`
 }
 
-func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, orderID string, volumes []int, quote printQuote) (stripeCheckoutSession, error) {
+func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, orderID, viewToken string, volumes []int, quote printQuote) (stripeCheckoutSession, error) {
 	page := c.origin + "/checkout.html?id=" + job.id
 	values := url.Values{
 		"mode":                {"payment"},
 		"client_reference_id": {orderID},
-		"success_url":         {c.origin + "/order.html?id=" + orderID},
+		"success_url":         {c.origin + "/order.html?id=" + url.QueryEscape(orderID) + "#token=" + url.QueryEscape(viewToken)},
 		"cancel_url":          {page},
 		"shipping_address_collection[allowed_countries][0]": {"US"},
 		"adaptive_pricing[enabled]":                         {"false"},

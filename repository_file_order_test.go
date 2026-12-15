@@ -42,7 +42,7 @@ func TestReadmeFollowsNoticesInPDF(t *testing.T) {
 func TestReadmeFirstAcrossVolumes(t *testing.T) {
 	readme := []byte("# Project\nIntroduction\n")
 	files := []sourceFile{{".github/README.md", []byte("Nested documentation")}, {"LICENSE", []byte(testUnlicense)}, {"README.md", readme}, {"main.go", []byte(strings.Repeat("source\n", maxPaperbackPages*bookRows))}}
-	pages, contents, err := paginateFiles(files, true)
+	pages, contents, err := paginateFiles(files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestMissingLicenseRepeatsReadmeWithinVolumeBudget(t *testing.T) {
 	if first != 0 {
 		t.Fatalf("unexpected archive README index: %d", first)
 	}
-	pages, contents, err := paginateFiles(files, true)
+	pages, contents, err := paginateFiles(files)
 	if err != nil {
 		t.Fatal(err)
 	}

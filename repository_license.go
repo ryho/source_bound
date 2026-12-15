@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/licensecheck"
@@ -89,15 +90,55 @@ func detectLicense(data []byte, coverage licensecheck.Coverage) (string, bool, f
 	if coverage.Percent == 100 {
 		return id, true, coverage.Percent
 	}
-	// Some MIT files use a parenthesized title that the scanner leaves unmatched.
-	// Ignore only that standalone first line for matching, not for printed notices.
+	// A standalone heading may be outside the scanner match. Require the
+	// rest of the file to match the same license in full.
 	heading, body, ok := bytes.Cut(bytes.TrimSpace(data), []byte{'\n'})
-	if id == "MIT" && ok && bytes.EqualFold(bytes.TrimSpace(heading), []byte("(The MIT License)")) {
+	if ok && isLicenseHeading(id, string(heading)) {
 		bodyMatch := licensecheck.Scan(bytes.TrimSpace(body))
 		return id, bodyMatch.Percent == 100 && len(bodyMatch.Match) == 1 &&
-			bodyMatch.Match[0].ID == "MIT" && !bodyMatch.Match[0].IsURL, coverage.Percent
+			bodyMatch.Match[0].ID == id && !bodyMatch.Match[0].IsURL, coverage.Percent
 	}
 	return id, false, coverage.Percent
+}
+
+var licenseHeadings = map[string][]string{
+	"MIT":           {"mit license"},
+	"MIT-0":         {"mit no attribution", "mit no attribution license"},
+	"BSD-2-Clause":  {"bsd 2 clause license", "simplified bsd license"},
+	"BSD-3-Clause":  {"bsd 3 clause license", "new bsd license"},
+	"BSD-4-Clause":  {"bsd 4 clause license", "original bsd license"},
+	"Apache-2.0":    {"apache license version 2 0", "apache license 2 0"},
+	"ISC":           {"isc license"},
+	"Zlib":          {"zlib license"},
+	"PostgreSQL":    {"postgresql license"},
+	"Python-2.0":    {"python license 2 0", "python software foundation license version 2"},
+	"Artistic-2.0":  {"artistic license 2 0", "artistic license version 2 0"},
+	"CC0-1.0":       {"cc0 1 0 universal"},
+	"0BSD":          {"bsd zero clause license", "zero clause bsd license"},
+	"AGPL-3.0":      {"gnu affero general public license", "gnu affero general public license version 3"},
+	"AGPL-3.0-only": {"gnu affero general public license", "gnu affero general public license version 3"},
+}
+
+func isLicenseHeading(id, heading string) bool {
+	if !supportedPrintLicenses[id] {
+		return false
+	}
+	normalize := func(text string) string {
+		words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+			return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+		})
+		return strings.TrimPrefix(strings.Join(words, " "), "the ")
+	}
+	title := normalize(heading)
+	if title == normalize(id) {
+		return true
+	}
+	for _, allowed := range licenseHeadings[id] {
+		if title == allowed {
+			return true
+		}
+	}
+	return false
 }
 
 // Keep short excerpts of the original text outside the scanner's matches.

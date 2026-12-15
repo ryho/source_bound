@@ -1,9 +1,12 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"google.golang.org/protobuf/encoding/protojson"
 	"net/http"
+	"strings"
 )
 
 func (jobs *repositoryJobs) snapshotViewHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,16 +41,37 @@ func (jobs *repositoryJobs) snapshotViewHTTP(w http.ResponseWriter, r *http.Requ
 	}
 	writeFrontendJSON(w, data)
 }
+func validOrderCredential(value string) bool {
+	return len(value) == 26 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
+}
+
 func (jobs *repositoryJobs) orderViewHTTP(w http.ResponseWriter, r *http.Request) {
-	record, err := jobs.store.get(r.Context(), "order", r.PathValue("id"))
-	if err != nil {
+	w.Header().Set("Cache-Control", "no-store")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	id := r.PathValue("id")
+	if !ok || !validOrderCredential(id) || !validOrderCredential(token) {
+		writeAPIError(w, http.StatusNotFound, "Order not found.")
+		return
+	}
+	record, err := jobs.store.get(r.Context(), "order", id)
+	if err != nil && !errors.Is(err, errNotFound) {
 		writeJobError(w, err)
 		return
 	}
+	if err != nil || subtle.ConstantTimeCompare([]byte(token), []byte(record.OrderViewToken)) != 1 {
+		writeAPIError(w, http.StatusNotFound, "Order not found.")
+		return
+	}
 	order := orderFromRecord(record)
-	order.VendorCost = ""
-	order.LuluJob = 0
-	writeFrontendJSON(w, order)
+	writeFrontendJSON(w, struct {
+		ID, Snapshot, Repository, Status string
+		Subtotal, Shipping, Tax, Total   string
+		Volumes                          []int
+		Copies                           int
+		PrintOption                      string
+		Refresh                          bool
+	}{order.ID, order.Snapshot, order.Repository, order.Status, order.Subtotal, order.Shipping,
+		order.Tax, order.Total, order.Volumes, order.Copies, order.PrintOption, order.Refresh})
 }
 func writeFrontendJSON(w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "application/json")

@@ -4,12 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"io"
 	"os"
 	"path/filepath"
 )
 
-const usage = "usage: sourcebound render SOURCE OUTPUT.pdf\n       sourcebound recover SCAN OUTPUT\n       sourcebound recover-book --zip OUTPUT.zip CALIBRATION CONTENTS... SCANS...\n       sourcebound recover-book --contents CONTENTS_SCAN CALIBRATION OUTPUT SCAN...\n       sourcebound recover-book CALIBRATION SHA256 OUTPUT SCAN...\n       sourcebound serve [ADDRESS]"
+const usage = "usage: sourcebound recover-book --zip OUTPUT.zip CALIBRATION CONTENTS... SCANS...\n       sourcebound serve [ADDRESS]"
 
 // Publish a complete output only if the destination does not already exist.
 func saveNew(path string, data []byte) error {
@@ -51,19 +50,7 @@ func run(args []string) error {
 			}
 			return saveNew(args[2], data)
 		}
-		if len(args) < 5 || (args[1] == "--contents" && len(args) < 6) {
-			return errors.New(usage)
-		}
-		calibration, expectedSHA, output, scans := args[1], args[2], args[3], args[4:]
-		var contents string
-		if args[1] == "--contents" {
-			contents, calibration, expectedSHA, output, scans = args[2], args[3], "", args[4], args[5:]
-		}
-		data, err := recoverBookFile(calibration, expectedSHA, contents, scans)
-		if err != nil {
-			return err
-		}
-		return saveNew(output, data)
+
 	}
 	if len(args) > 0 && args[0] == "serve" {
 		switch len(args) {
@@ -76,39 +63,7 @@ func run(args []string) error {
 		}
 		return errors.New(usage)
 	}
-	if len(args) != 3 || (args[0] != "render" && args[0] != "recover") {
-		return errors.New(usage)
-	}
-	input, err := os.Open(args[1])
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-	var data []byte
-	switch args[0] {
-	case "render":
-		source, err := io.ReadAll(io.LimitReader(input, maxSourceBytes+1))
-		if err != nil {
-			return err
-		}
-		if len(source) > maxSourceBytes {
-			return fmt.Errorf("source file exceeds %d bytes", maxSourceBytes)
-		}
-		data, err = render(filepath.Base(args[1]), source)
-		if err != nil {
-			return err
-		}
-	case "recover":
-		scan, _, err := image.Decode(input)
-		if err != nil {
-			return fmt.Errorf("read scan: %w", err)
-		}
-		data, err = recoverPage(scan)
-		if err != nil {
-			return err
-		}
-	}
-	return saveNew(args[2], data)
+	return errors.New(usage)
 }
 
 func main() {

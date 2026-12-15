@@ -6,12 +6,10 @@ import (
 
 	_ "embed"
 
-	"errors"
 	"fmt"
 	"html/template"
 	"log"
 	"net/http"
-	"strings"
 )
 
 //go:embed web/orders.html
@@ -28,10 +26,6 @@ type orderView struct {
 	PrintOption                                          string
 	LuluJob                                              int64
 	Paid, Refresh, Review                                bool
-}
-
-func orderPath(id string) string {
-	return "/orders/" + id
 }
 
 func money(cents int64) string {
@@ -82,25 +76,6 @@ func writeOrdersPage(w http.ResponseWriter, templateName string, data any) {
 	if err := ordersTemplate.ExecuteTemplate(w, templateName, data); err != nil {
 		log.Printf("render orders page: %v", err)
 	}
-}
-
-func (jobs *repositoryJobs) orderHTTP(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if len(id) != 26 || strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
-		http.NotFound(w, r)
-		return
-	}
-	record, err := jobs.store.get(r.Context(), "order", id)
-	order := orderFromRecord(record)
-	if errors.Is(err, errNotFound) {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	writeOrdersPage(w, "order", order)
 }
 
 func (jobs *repositoryJobs) orderAdmin(next http.HandlerFunc) http.HandlerFunc {

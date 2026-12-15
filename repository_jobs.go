@@ -50,11 +50,7 @@ const (
 )
 
 func jobFromRecord(r storedRecord) repositoryJob {
-	pages := r.Pages
-	if len(pages) == 1 {
-		pages = nil
-	}
-	return repositoryJob{id: r.ID, repository: r.Repository, status: r.Status, message: r.Message, branch: r.Branch, commitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: optionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, volumePages: pages, printPages: r.PrintPages, printFileCount: len(r.PrintPages), artifactPrefix: r.Prefix, license: r.License, licenseReviewed: r.Reviewed, atCost: r.AtCost, reviewAtCostOnly: r.ReviewAtCostOnly, reviewBasis: r.ReviewBasis}
+	return repositoryJob{id: r.ID, repository: r.Repository, status: r.Status, message: r.Message, branch: r.Branch, commitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: optionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, volumePages: r.PrintPages, printPages: r.PrintPages, printFileCount: len(r.PrintPages), artifactPrefix: r.Prefix, license: r.License, licenseReviewed: r.Reviewed, atCost: r.AtCost, reviewAtCostOnly: r.ReviewAtCostOnly, reviewBasis: r.ReviewBasis}
 }
 func (jobs *repositoryJobs) create(ctx context.Context, e repositoryEdition, o editionOptions) (repositoryJob, error) {
 	r := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: e.repository, Status: "queued", Branch: e.branch, SHA: e.sha, Created: time.Now().Unix(), Options: o}
@@ -67,28 +63,6 @@ func (jobs *repositoryJobs) create(ctx context.Context, e repositoryEdition, o e
 func (jobs *repositoryJobs) find(ctx context.Context, id string) (repositoryJob, error) {
 	r, err := jobs.store.get(ctx, "snapshot", id)
 	return jobFromRecord(r), err
-}
-func (jobs *repositoryJobs) pdf(ctx context.Context, id string) (string, []byte, error) {
-	r, err := jobs.store.get(ctx, "snapshot", id)
-	if err != nil {
-		return "", nil, err
-	}
-	if r.Status != "ready" || len(r.Pages) != 1 {
-		return "", nil, errNotFound
-	}
-	b, err := jobs.readArtifact(ctx, r.Prefix, 1, r.downloadArtifactName(), nil)
-	return r.Repository, b, err
-}
-func (jobs *repositoryJobs) volumePDF(ctx context.Context, id string, n int) (string, []byte, error) {
-	r, err := jobs.store.get(ctx, "snapshot", id)
-	if err != nil {
-		return "", nil, err
-	}
-	if r.Status != "ready" || n < 1 || n > len(r.Pages) {
-		return "", nil, errNotFound
-	}
-	b, err := jobs.readArtifact(ctx, r.Prefix, n, r.downloadArtifactName(), nil)
-	return r.Repository, b, err
 }
 func (jobs *repositoryJobs) claim(ctx context.Context) (repositoryClaim, error) {
 	rows, err := jobs.store.listWork(ctx, "render")
@@ -246,8 +220,6 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 		r.ReviewedAt = 0
 		r.Finished = time.Now().Unix()
 		r.Lease = 0
-		r.PrintOnly = len(volumes) > 0
-		r.Pages = nil
 		r.PrintPages = nil
 		if err := json.Unmarshal([]byte(omissions), &r.Omitted); err != nil {
 			return err
@@ -271,7 +243,6 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 			r.AtCost = true
 		}
 		for _, v := range volumes {
-			r.Pages = append(r.Pages, v.printPages)
 			r.PrintPages = append(r.PrintPages, v.printPages)
 		}
 		return nil

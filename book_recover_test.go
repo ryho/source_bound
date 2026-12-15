@@ -3,8 +3,6 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
-	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -12,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,18 +43,6 @@ func TestDenseBookScanRoundTrip(t *testing.T) {
 	if err != nil || len(scans) < 5 {
 		t.Fatalf("expected calibration and multiple source pages, got %v (%v)", scans, err)
 	}
-	output := filepath.Join(dir, "recovered.txt")
-	sourceScans := scans[2 : len(scans)-1]
-	slices.Reverse(sourceScans)
-	args := []string{"recover-book", scans[0], fmt.Sprintf("%x", sha256.Sum256(data)), output}
-	if err := run(append(args, sourceScans...)); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(output)
-	if err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("could not recover original bytes: %v", err)
-	}
-
 	var upload bytes.Buffer
 	form := multipart.NewWriter(&upload)
 	for _, path := range scans {
@@ -104,32 +89,4 @@ func TestDenseBookScanRoundTrip(t *testing.T) {
 		delete(want, file.Name)
 	}
 
-	// Supply OCR output for a contents page with more than one entry.
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	ocr := filepath.Join(dir, "tesseract")
-	writeOCR := func(hashes string) {
-		t.Helper()
-		if err := os.WriteFile(ocr, []byte("#!/bin/sh\nprintf '%s\\n' '"+hashes+"'\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	otherHash := fmt.Sprintf("%x", sha256.Sum256([]byte("another file")))
-	writeOCR(fmt.Sprintf("%s\n%X", otherHash, sha256.Sum256(data)))
-	output = filepath.Join(dir, "contents-recovered.txt")
-	args = append([]string{"recover-book", "--contents", filepath.Join(dir, "contents.png"), scans[0], output}, sourceScans...)
-	if err := run(args); err != nil {
-		t.Fatal(err)
-	}
-	got, err = os.ReadFile(output)
-	if err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("could not recover original bytes using contents scan: %v", err)
-	}
-	writeOCR(otherHash)
-	args[4] = filepath.Join(dir, "unverified.txt")
-	if err := run(args); err == nil {
-		t.Fatal("accepted a contents scan with a different checksum")
-	}
-	if _, err := os.Stat(args[4]); !os.IsNotExist(err) {
-		t.Fatalf("unexpected output after checksum failure: %v", err)
-	}
 }

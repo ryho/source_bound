@@ -77,13 +77,7 @@ go build -o sourcebound .
 ./sourcebound recover-book --zip recovered.zip calibration.png contents.png scan-1.png scan-2.png
 ```
 
-Use the CLI for larger batches. ZIP recovery requires a book with the current
-scan-readable table of contents. For an older repository book, recover one
-file at a time with its full SHA-256 from the printed contents:
-
-```sh
-./sourcebound recover-book calibration.png FILE_SHA256 recovered.txt scan-1.png scan-2.png
-```
+Use the CLI for larger batches.
 
 ## Printing and payment tests
 

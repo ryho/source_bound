@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -33,12 +32,7 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/repositories/{id}", jobs.infoHTTP)
 	mux.HandleFunc("GET /v1/repositories/{id}/view", jobs.snapshotViewHTTP)
 	mux.HandleFunc("GET /v1/orders/{id}", jobs.orderViewHTTP)
-	mux.HandleFunc("GET /repositories", repositoryHistoryRedirectHTTP)
-	mux.HandleFunc("GET /prints/{owner}/{name}", jobs.repositoryHistoryHTTP)
-	mux.HandleFunc("GET /repositories/{id}/pdf", jobs.downloadHTTP)
 	mux.HandleFunc("GET /repositories/{id}/print-files/{number}/{file}", jobs.downloadPrintFileHTTP)
-	mux.HandleFunc("GET /repositories/{id}/volumes/{number}/pdf", jobs.downloadVolumeHTTP)
-	mux.HandleFunc("GET /orders/{id}", jobs.orderHTTP)
 	if jobs.adminPassword != "" {
 		mux.HandleFunc("GET /admin/{$}", jobs.orderAdmin(func(w http.ResponseWriter, r *http.Request) {
 			writeOrdersPage(w, "admin-home", nil)
@@ -48,6 +42,7 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 		mux.HandleFunc("GET /admin/licenses", jobs.orderAdmin(jobs.licensesHTTP))
 		mux.HandleFunc("GET /admin/licenses/{id}", jobs.orderAdmin(jobs.licenseReviewHTTP))
 		mux.HandleFunc("POST /admin/licenses/{id}", jobs.orderAdmin(jobs.approveLicenseHTTP))
+		mux.HandleFunc("POST /admin/licenses/{id}/delete", jobs.orderAdmin(jobs.deleteSnapshotHTTP))
 		mux.HandleFunc("POST /admin/licenses/{id}/pricing", jobs.orderAdmin(jobs.savePrintPricingHTTP))
 		mux.HandleFunc("GET /admin/licenses/{id}/print-files/{number}/{file}", jobs.orderAdmin(jobs.servePrintFile))
 		mux.HandleFunc("GET /admin/orders", jobs.orderAdmin(jobs.orderAdminHTTP))
@@ -123,12 +118,9 @@ func (job repositoryJob) apiMessage() *apiv1.RepositoryJob {
 	if job.finishedAt.Valid {
 		message.FinishedAt = time.Unix(job.finishedAt.Int64, 0).UTC().Format(time.RFC3339)
 	}
-	if job.status == "ready" && len(job.volumePages) == 0 {
-		message.PdfUrl = "/repositories/" + job.id + "/pdf"
-	}
 	for i, pages := range job.volumePages {
 		message.Volumes = append(message.Volumes, &apiv1.RepositoryVolume{
-			Number: int32(i + 1), Pages: int32(pages), PdfUrl: fmt.Sprintf("/repositories/%s/volumes/%d/pdf", job.id, i+1),
+			Number: int32(i + 1), Pages: int32(pages), PdfUrl: printFilePath(job.id, i+1) + "/interior.pdf",
 		})
 	}
 	return message
@@ -182,6 +174,21 @@ func (jobs *repositoryJobs) submitHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	options := editionOptions{Mode: submission.GetEdition(), Include: submission.GetIncludePaths(), Exclude: submission.GetExcludePaths()}
+	if err := options.validate(); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	retryAfter, err := jobs.store.reserveRender(r.Context(), renderSource(r.RemoteAddr), time.Now())
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	if retryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.FormatInt(int64((retryAfter+time.Second-1)/time.Second), 10))
+		writeAPIError(w, http.StatusTooManyRequests, "PDF generation limit reached. Please try again later.")
+		return
+	}
 	edition := repositoryEdition{repository: slug}
 	if expected := submission.GetExpectedSha(); expected != "" {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -195,11 +202,6 @@ func (jobs *repositoryJobs) submitHTTP(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusConflict, "The GitHub SHA changed. Look up the repository again before taking a snapshot.")
 			return
 		}
-	}
-	options := editionOptions{Mode: submission.GetEdition(), Include: submission.GetIncludePaths(), Exclude: submission.GetExcludePaths()}
-	if err := options.validate(); err != nil {
-		writeAPIError(w, http.StatusBadRequest, err.Error())
-		return
 	}
 	job, err := jobs.create(r.Context(), edition, options)
 	if err != nil {
@@ -219,44 +221,6 @@ func (jobs *repositoryJobs) infoHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeProtoJSON(w, http.StatusOK, jobs.distributionMessage(job))
-}
-
-func (jobs *repositoryJobs) downloadHTTP(w http.ResponseWriter, r *http.Request) {
-	if !jobs.allowDistributionHTTP(w, r) {
-		return
-	}
-	if jobs.redirectArtifact(w, r, 1, "download", true) {
-		return
-	}
-	repository, pdf, err := jobs.pdf(r.Context(), r.PathValue("id"))
-	if err != nil {
-		w.Header().Set("Cache-Control", "no-store")
-		writeJobError(w, err)
-		return
-	}
-	owner, name, _ := strings.Cut(repository, "/")
-	writeFileResponse(w, "application/pdf", owner+"-"+name+".pdf", pdf)
-}
-
-func (jobs *repositoryJobs) downloadVolumeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !jobs.allowDistributionHTTP(w, r) {
-		return
-	}
-	number, err := strconv.Atoi(r.PathValue("number"))
-	if err != nil || number < 1 {
-		writeJobError(w, errNotFound)
-		return
-	}
-	if jobs.redirectArtifact(w, r, number, "download", false) {
-		return
-	}
-	repository, pdf, err := jobs.volumePDF(r.Context(), r.PathValue("id"), number)
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	owner, name, _ := strings.Cut(repository, "/")
-	writeFileResponse(w, "application/pdf", fmt.Sprintf("%s-%s-volume-%d.pdf", owner, name, number), pdf)
 }
 
 func writeJobError(w http.ResponseWriter, err error) {

@@ -54,12 +54,12 @@ func TestDynamoLifecycleAndConcurrency(t *testing.T) {
 	if err != nil || len(saved.volumePages) != 2 {
 		t.Fatalf("snapshot: %+v %v", saved, err)
 	}
-	_, b, err := jobs.volumePDF(ctx, job.id, 2)
+	_, b, err := jobs.repositoryPrintFile(ctx, job.id, 2, false)
 	if err != nil || string(b) != "second" {
 		t.Fatalf("artifact: %q %v", b, err)
 	}
 	id := rand.Text()
-	order := storedRecord{ID: id, Kind: "order", Snapshot: job.id, Amount: 100, Shipping: 20, Created: time.Now().Unix(), LuluStatus: "awaiting_payment", Session: "session"}
+	order := storedRecord{ID: id, Kind: "order", Snapshot: job.id, Amount: 100, Shipping: 20, Created: time.Now().Unix(), LuluStatus: "awaiting_payment", Package: paperbackPackage, Session: "session"}
 	if err = store.put(ctx, &order); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestDynamoLifecycleAndConcurrency(t *testing.T) {
 	if err != nil || paid.Paid == 0 || paid.Total != 123 || !paid.Address.complete() {
 		t.Fatalf("payment %+v %v", paid, err)
 	}
-	jobs.checkout = &checkoutConfig{lulu: &luluConfig{snapshot: job.id}}
+	jobs.checkout = &checkoutConfig{lulu: &luluConfig{artifactOrigin: "https://example.com"}}
 	claim, err := jobs.claimFulfillment(ctx)
 	if err != nil || claim.orderID != id {
 		t.Fatalf("claim %+v %v", claim, err)

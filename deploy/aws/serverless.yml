@@ -7,6 +7,10 @@ Metadata:
   com.aws.cloudformation.Context:
     ref: [{at: deploy/aws/SERVERLESS.md, has: deployment and concurrency constraints, scope: shared}]
 Parameters:
+  WorkerFailureEmail:
+    Type: String
+    Default: ''
+    Description: Email address for worker failure alerts. Confirm the SNS subscription after deployment.
   EnablePayments:
     Type: String
     AllowedValues: ['true', 'false']
@@ -71,6 +75,7 @@ Parameters:
     AllowedPattern: '^$|^/[A-Za-z0-9_./-]+$'
     Description: Optional existing SSM SecureString JSON bundle, loaded at cold start; no credentials in Lambda configuration.
 Conditions:
+  HasWorkerFailureEmail: !Not [!Equals [!Ref WorkerFailureEmail, '']]
   PaymentsEnabled: !Equals [!Ref EnablePayments, 'true']
   AdminEnabled: !Equals [!Ref EnableAdmin, 'true']
   HasSandboxSecrets: !Not [!Equals [!Ref SandboxSecretsParameter, '']]
@@ -111,6 +116,7 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       BillingMode: PAY_PER_REQUEST
+      TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
       StreamSpecification: {StreamViewType: NEW_IMAGE}
       AttributeDefinitions:
         - {AttributeName: pk, AttributeType: S}
@@ -164,6 +170,10 @@ Resources:
           - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
           - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
+        - Statement:
+            - Effect: Allow
+              Action: dynamodb:ConditionCheckItem
+              Resource: !GetAtt Database.Arn
         - S3CrudPolicy: {BucketName: !Ref Artifacts}
       Events:
         Root: {Type: HttpApi, Properties: {ApiId: !Ref HttpApi, Path: /, Method: ANY}}
@@ -207,10 +217,38 @@ Resources:
   WorkerLogs:
     Type: AWS::Logs::LogGroup
     Properties: {LogGroupName: !Sub '/aws/lambda/${WorkerFunction}', RetentionInDays: 7}
+  WorkerFailureTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasWorkerFailureEmail
+  WorkerFailureTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Condition: HasWorkerFailureEmail
+    Properties:
+      Topics: [!Ref WorkerFailureTopic]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudwatch.amazonaws.com}
+            Action: sns:Publish
+            Resource: !Ref WorkerFailureTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AWS::StackName}-FailureAlarm-*'
+  WorkerFailureSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasWorkerFailureEmail
+    Properties:
+      Protocol: email
+      Endpoint: !Ref WorkerFailureEmail
+      TopicArn: !Ref WorkerFailureTopic
   FailureAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
       AlarmDescription: Failed worker events require inspection in the failure queue.
+      AlarmActions: !If [HasWorkerFailureEmail, [!Ref WorkerFailureTopic], !Ref 'AWS::NoValue']
       Namespace: AWS/SQS
       MetricName: ApproximateNumberOfMessagesVisible
       Dimensions: [{Name: QueueName, Value: !GetAtt WorkerFailures.QueueName}]
@@ -308,20 +346,6 @@ Resources:
             CachePolicyId: !Ref ApiCache
             OriginRequestPolicyId: !Ref ApiForwarding
           - PathPattern: '/repositories*'
-            TargetOriginId: api
-            ViewerProtocolPolicy: https-only
-            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
-            CachedMethods: [GET, HEAD]
-            CachePolicyId: !Ref ApiCache
-            OriginRequestPolicyId: !Ref ApiForwarding
-          - PathPattern: '/prints/*'
-            TargetOriginId: api
-            ViewerProtocolPolicy: https-only
-            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
-            CachedMethods: [GET, HEAD]
-            CachePolicyId: !Ref ApiCache
-            OriginRequestPolicyId: !Ref ApiForwarding
-          - PathPattern: '/orders/*'
             TargetOriginId: api
             ViewerProtocolPolicy: https-only
             AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]

@@ -4,6 +4,11 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>License reviews · Source Bound</title>
   {{template "styles" .}}
+  <style>
+    .license-status { display: inline-flex; align-items: baseline; gap: .35rem; font-weight: 650; }
+    .license-approved { color: #236044; }
+    .license-required { color: #a12929; }
+  </style>
 </head>
 <body><main>
   <nav><a href="/">Source Bound</a> · <a href="/admin/orders">Fulfillment orders</a> · <a href="/admin/featured">Featured prints</a></nav>
@@ -11,6 +16,13 @@
   {{range .}}
     <article>
       <h2><a href="/admin/licenses/{{.ID}}">{{.Repository}}</a></h2>
+      {{if .Deleting}}
+        <p class="license-status license-required">Deletion pending</p>
+      {{else if .Approved}}
+        <p class="license-status license-approved"><span aria-hidden="true">✓</span> Approved</p>
+      {{else}}
+        <p class="license-status license-required"><span aria-hidden="true">✕</span> Needs review</p>
+      {{end}}
       {{if .SHA}}<p><code>{{.SHA}}</code></p>{{end}}
       {{if .License}}<p>{{.License}}</p>{{end}}
       <p>{{.Message}}</p>
@@ -30,6 +42,7 @@
   <nav><a href="/admin/licenses">License reviews</a> · <a href="{{.Snapshot}}">Snapshot page</a></nav>
   <article>
     <h1>{{.Repository}}</h1>
+    {{if .Deleting}}<p>Deletion is pending. Submit the form below to retry.</p>{{else}}
     {{if .SourceURL}}<a href="{{.SourceURL}}">{{if .Archive}}Download source ZIP{{else}}View the exact commit on GitHub{{end}}</a>{{end}}
     {{if .License}}<h2>{{.License}}</h2>{{end}}
     <p>{{.Message}}</p>
@@ -87,6 +100,14 @@
         <button type="submit">Approve this snapshot</button>
       </form>
     {{end}}
+    {{end}}
+    <h2>Delete print run</h2>
+    <form method="post" action="{{.ReviewURL}}/delete">
+      <input type="hidden" name="review_token" value="{{.DeleteToken}}">
+      <p>This permanently removes the print run, its PDFs, and any homepage feature for this run. Unused quotes are also deleted. Runs with a checkout or order are protected.</p>
+      <label><input type="checkbox" name="confirm_delete" value="yes" required> Delete this run and its PDFs</label>
+      <button type="submit" style="background: #a12929">{{if .Deleting}}Retry deletion{{else}}Delete print run{{end}}</button>
+    </form>
   </article>
 </main></body>
 </html>{{end}}

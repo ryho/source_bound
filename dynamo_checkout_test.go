@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -31,12 +32,12 @@ func TestDynamoCheckoutAndWebhookHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: "test/checkout", Status: "ready", Created: time.Now().Unix(), Options: editionOptions{Mode: fullEdition}, Pages: []int{40, 50, 60}, PrintPages: []int{40, 52, 60}, License: licenseAssessment{Status: licenseCandidate, ID: "Unlicense", ExactRootMatch: true, NoticesIncluded: true}}
+	snapshot := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: "test/checkout", Status: "ready", Created: time.Now().Unix(), Options: editionOptions{Mode: fullEdition}, PrintPages: []int{40, 52, 60}, License: licenseAssessment{Status: licenseCandidate, ID: "Unlicense", ExactRootMatch: true, NoticesIncluded: true}}
 	if err := store.put(ctx, &snapshot); err != nil {
 		t.Fatal(err)
 	}
 	const secret = "whsec_dynamo_test"
-	var orderID string
+	var orderID, viewToken string
 	jobs := &repositoryJobs{store: store, enforceLicense: true, checkout: &checkoutConfig{origin: "http://localhost:8080", amount: 2450, webhookSecret: secret, client: &http.Client{Transport: dynamoCheckoutTransport(func(r *http.Request) (*http.Response, error) {
 		if err := r.ParseForm(); err != nil {
 			return nil, err
@@ -44,6 +45,18 @@ func TestDynamoCheckoutAndWebhookHTTP(t *testing.T) {
 		orderID = r.Form.Get("client_reference_id")
 		if orderID == "" || r.Header.Get("Idempotency-Key") != orderID {
 			t.Fatal("missing order idempotency key")
+		}
+		success, err := url.Parse(r.Form.Get("success_url"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fragment, err := url.ParseQuery(success.Fragment)
+		if err != nil {
+			t.Fatal(err)
+		}
+		viewToken = fragment.Get("token")
+		if !validOrderCredential(viewToken) || viewToken == orderID || success.Query().Get("id") != orderID {
+			t.Fatal("Stripe return link lacks a separate private order credential")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"cs_test_dynamo","url":"https://checkout.stripe.com/c/pay/test"}`)), Header: make(http.Header)}, nil
 	})}}}
@@ -101,9 +114,38 @@ func TestDynamoCheckoutAndWebhookHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := &repositoryJobs{store: fresh}
+	if err := fresh.update(ctx, "order", orderID, func(order *storedRecord) error {
+		order.LuluPaidCents = 1234
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	otherOrder := storedRecord{ID: rand.Text(), Kind: "order", OrderViewToken: rand.Text()}
+	if err := fresh.put(ctx, &otherOrder); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct{ id, token string }{
+		{orderID, ""}, {orderID, orderID}, {orderID, otherOrder.OrderViewToken}, {otherOrder.ID, viewToken},
+	} {
+		res := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/v1/orders/"+check.id, nil)
+		if check.token != "" {
+			req.Header.Set("Authorization", "Bearer "+check.token)
+		}
+		apiHandler(reopened).ServeHTTP(res, req)
+		if res.Code != http.StatusNotFound {
+			t.Fatalf("private order was accessible without its token: %d", res.Code)
+		}
+	}
 	res := httptest.NewRecorder()
-	apiHandler(reopened).ServeHTTP(res, httptest.NewRequest("GET", "/orders/"+orderID, nil))
+	req := httptest.NewRequest("GET", "/v1/orders/"+orderID, nil)
+	req.Header.Set("Authorization", "Bearer "+viewToken)
+	apiHandler(reopened).ServeHTTP(res, req)
 	if res.Code != 200 || !strings.Contains(res.Body.String(), "Payment received") {
 		t.Fatalf("order after reopen: %d %s", res.Code, res.Body.String())
+	}
+	if strings.Contains(res.Body.String(), "LuluPaid") || strings.Contains(res.Body.String(), "VendorCost") ||
+		strings.Contains(res.Body.String(), "$12.34") || strings.Contains(res.Body.String(), viewToken) {
+		t.Fatal("order response exposed internal data")
 	}
 }

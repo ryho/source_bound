@@ -22,7 +22,7 @@ import (
 const (
 	maxArchiveBytes    = 32 << 20
 	maxArchiveExpanded = 64 << 20
-	maxRepositoryText  = 8 << 20
+	maxRepositoryText  = 16 << 20
 	maxRepositoryPages = 32768
 )
 

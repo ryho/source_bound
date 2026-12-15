@@ -46,7 +46,7 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: "test/options", Status: "ready", Created: time.Now().Unix(), Pages: []int{748, 340}, PrintPages: []int{748, 340}, Prefix: "fixture", License: licenseAssessment{Status: licenseCandidate, ID: "Unlicense", ExactRootMatch: true, NoticesIncluded: true}}
+	snapshot := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: "test/options", Status: "ready", Created: time.Now().Unix(), PrintPages: []int{748, 340}, Prefix: "fixture", License: licenseAssessment{Status: licenseCandidate, ID: "Unlicense", ExactRootMatch: true, NoticesIncluded: true}}
 	if err := store.put(ctx, &snapshot); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +162,13 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 	if quote.Books+1000 <= 8500+2000 || quote.Total != quote.Books+1000+123 {
 		t.Fatalf("underpriced or inconsistent quote: %+v", quote)
 	}
+	orderID, _, ok := strings.Cut(quote.ID, ".")
+	if !ok || orderID == quote.ID {
+		t.Fatal("quote token must have its own secret")
+	}
+	if result := post("/repositories/"+snapshot.ID+"/checkout", url.Values{"quote_id": {orderID}}.Encode()); result.Code != 404 {
+		t.Fatalf("order ID alone authorized checkout: %d", result.Code)
+	}
 	for range 2 {
 		response = post("/repositories/"+snapshot.ID+"/checkout", url.Values{"quote_id": {quote.ID}, "amount": {"1"}, "copies": {"10"}, "print_option": {"standard-matte"}}.Encode())
 		if response.Code != 303 {
@@ -171,7 +178,7 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 	if checkoutCalls != 1 || charged != quote.Books {
 		t.Fatalf("quoted price changed or duplicate Stripe session: calls=%d charged=%d", checkoutCalls, charged)
 	}
-	body := fmt.Sprintf(`{"type":"checkout.session.completed","data":{"object":{"id":"cs_test_options","client_reference_id":%q,"payment_status":"paid","currency":"usd","amount_subtotal":%d,"amount_total":%d,"total_details":{"amount_tax":123,"amount_shipping":1000,"amount_discount":0},"customer_details":{"email":"sandbox@example.com","phone":"+12025550123"},"shipping_details":{"name":"Sandbox Test","address":{"line1":"Test Street","city":"Atlanta","state":"GA","postal_code":"30309","country":"US"}}}}}`, quote.ID, quote.Books, quote.Total)
+	body := fmt.Sprintf(`{"type":"checkout.session.completed","data":{"object":{"id":"cs_test_options","client_reference_id":%q,"payment_status":"paid","currency":"usd","amount_subtotal":%d,"amount_total":%d,"total_details":{"amount_tax":123,"amount_shipping":1000,"amount_discount":0},"customer_details":{"email":"sandbox@example.com","phone":"+12025550123"},"shipping_details":{"name":"Sandbox Test","address":{"line1":"Test Street","city":"Atlanta","state":"GA","postal_code":"30309","country":"US"}}}}}`, orderID, quote.Books, quote.Total)
 	for range 2 {
 		request := httptest.NewRequest("POST", "/v1/stripe/webhook", strings.NewReader(body))
 		stamp := time.Now().Unix()
@@ -190,7 +197,7 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 	if submissions != 1 {
 		t.Fatalf("duplicate fulfillment: %d", submissions)
 	}
-	if err := store.update(ctx, "order", quote.ID, func(saved *storedRecord) error { saved.QuoteExpires = time.Now().Add(-time.Hour).Unix(); return nil }); err != nil {
+	if err := store.update(ctx, "order", orderID, func(saved *storedRecord) error { saved.QuoteExpires = time.Now().Add(-time.Hour).Unix(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if result := post("/repositories/"+snapshot.ID+"/checkout", url.Values{"quote_id": {quote.ID}}.Encode()); result.Code != 409 {

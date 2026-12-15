@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -92,7 +93,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`
 	}
 }
 
-func TestMITParenthesizedHeading(t *testing.T) {
+func TestMITLicenseHeadings(t *testing.T) {
 	const mit = `(The MIT License)
 
 Copyright (c) 2026 Example Authors
@@ -119,6 +120,10 @@ SOFTWARE.`
 		approved bool
 	}{
 		{mit, true},
+		{strings.Replace(mit, "(The MIT License)", "MIT License", 1), true},
+		{strings.Replace(mit, "(The MIT License)", "  ###  ( MIT   License )  \r", 1), true},
+		{strings.Replace(mit, "(The MIT License)", "MIT License — noncommercial use only", 1), false},
+		{strings.Replace(mit, "(The MIT License)", "ISC License", 1), false},
 		{mit + "\nAdditional condition: commercial redistribution requires written permission.", false},
 		{"Commercial redistribution is forbidden.\n" + mit, false},
 	} {
@@ -127,12 +132,38 @@ SOFTWARE.`
 		if len(assessment.RootFiles) != 1 || len(assessment.RootFiles[0].Unmatched) == 0 {
 			t.Fatalf("expected unmatched license excerpts: %+v", assessment.RootFiles)
 		}
-		if test.approved && assessment.RootFiles[0].Unmatched[0] != "(The MIT License)" {
+		if test.text == mit && assessment.RootFiles[0].Unmatched[0] != "(The MIT License)" {
 			t.Fatalf("unexpected unmatched heading: %q", assessment.RootFiles[0].Unmatched)
 		}
 		assessment.NoticesIncluded = true
 		if assessment.autoApproved() != test.approved {
 			t.Fatalf("expected automatic approval %t, got %+v", test.approved, assessment)
+		}
+	}
+}
+
+func TestISCLicenseHeading(t *testing.T) {
+	const isc = `(ISC License)
+
+Copyright (c) 2026 Example Authors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`
+	for _, heading := range []string{"ISC License", "  (ISC License)  "} {
+		files := []sourceFile{{"LICENSE", []byte(strings.Replace(isc, "(ISC License)", heading, 1))}}
+		assessment := assessRepositoryLicense(files, files)
+		assessment.NoticesIncluded = true
+		if assessment.ID != "ISC" || !assessment.autoApproved() {
+			t.Fatalf("ISC heading %q was not approved: %+v", heading, assessment)
 		}
 	}
 }

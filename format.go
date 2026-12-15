@@ -7,22 +7,11 @@ import (
 	"strings"
 )
 
-// SB1 coordinates are US Letter PDF points measured from the top left.
+// Coordinates are US Letter PDF points measured from the top left.
 const (
-	pageWidth      = 612
-	pageHeight     = 792
-	left           = 50
-	cellWidth      = 8
-	rowHeight      = 16
-	columns        = 64
-	maxRows        = 26
-	maxSourcePages = 512
-	maxSourceBytes = maxSourcePages * maxRows * (columns + 1)
-	headerTop      = 102
-	bodyTop        = 136
-	alphabetTop    = 608
-	digestTop      = 678
-	alphabet       = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+	pageWidth  = 612
+	pageHeight = 792
+	alphabet   = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 )
 
 // textRowLength finds the longest prefix that fits, including the extra

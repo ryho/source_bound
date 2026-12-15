@@ -34,46 +34,6 @@ func recordWork(r storedRecord) string {
 	}
 	return ""
 }
-func (s *dynamoStore) ensureLocalIndexes(ctx context.Context) error {
-	changed := false
-	for _, attribute := range []string{"repoKey", "work"} {
-		description, err := s.client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: &s.table})
-		if err != nil {
-			return err
-		}
-		found := false
-		for _, index := range description.Table.GlobalSecondaryIndexes {
-			if aws.ToString(index.IndexName) == "by-"+attribute {
-				found = true
-			}
-		}
-		if found {
-			continue
-		}
-		_, err = s.client.UpdateTable(ctx, &dynamodb.UpdateTableInput{TableName: &s.table, AttributeDefinitions: []types.AttributeDefinition{{AttributeName: aws.String(attribute), AttributeType: types.ScalarAttributeTypeS}, {AttributeName: aws.String("created"), AttributeType: types.ScalarAttributeTypeN}}, GlobalSecondaryIndexUpdates: []types.GlobalSecondaryIndexUpdate{{Create: &types.CreateGlobalSecondaryIndexAction{IndexName: aws.String("by-" + attribute), KeySchema: []types.KeySchemaElement{{AttributeName: aws.String(attribute), KeyType: types.KeyTypeHash}, {AttributeName: aws.String("created"), KeyType: types.KeyTypeRange}}, Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll}}}}})
-		if err != nil {
-			return err
-		}
-		if err = s.waitLocalIndexes(ctx); err != nil {
-			return err
-		}
-		changed = true
-	}
-	if changed {
-		for _, kind := range []string{"snapshot", "order"} {
-			rows, err := s.list(ctx, kind)
-			if err != nil {
-				return err
-			}
-			for _, r := range rows {
-				if err := s.update(ctx, kind, r.ID, func(*storedRecord) error { return nil }); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
-}
 func (s *dynamoStore) listIndex(ctx context.Context, attribute, value string) ([]storedRecord, error) {
 	records := []storedRecord{}
 	var key map[string]types.AttributeValue

@@ -1,16 +1,13 @@
 package main
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
 	"math/bits"
-	"strconv"
 	"strings"
 
 	_ "golang.org/x/image/bmp"
@@ -19,15 +16,11 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// Sample each 8-point cell at four pixels per point. Each uint32 holds
+// Sample each fixed-width cell at four pixels per point. Each uint32 holds
 // one horizontal row of ink, so XOR and popcount compare whole glyphs.
 const pixelsPerPoint = 4
 
-type glyph [rowHeight * pixelsPerPoint]uint32
-
-func sample(page *image.Gray, top, col int) (g glyph) {
-	return sampleGrid(page, top, col, left, cellWidth*pixelsPerPoint, rowHeight)
-}
+type glyph [bookRowHeight * pixelsPerPoint]uint32
 
 func sampleGrid(page *image.Gray, top, col, gridLeft, cellPixels, height int) (g glyph) {
 	x := gridLeft*pixelsPerPoint + col*cellPixels
@@ -140,58 +133,4 @@ func scanRowReader(referenceSample, pageSample func(int, int) glyph, referenceWi
 		}
 		return strings.TrimRight(string(row), " ")
 	}, nil
-}
-
-func recoverPage(scan image.Image) ([]byte, error) {
-	page, err := normalizeScan(scan)
-	if err != nil {
-		return nil, err
-	}
-	pageSample := func(top, col int) glyph { return sample(page, top, col) }
-	readRow, err := scanRowReader(pageSample, pageSample, columns, alphabetTop, rowHeight, columns)
-	if err != nil {
-		return nil, err
-	}
-	header := readRow(headerTop)
-	count, newlines, err := parsePageHeader(header)
-	if err != nil {
-		return nil, err
-	}
-	var data []byte
-	for i := 0; i < count; i++ {
-		line, err := decodeLine(readRow(bodyTop + i*rowHeight))
-		if err != nil {
-			return nil, fmt.Errorf("row %d: %w", i+1, err)
-		}
-		data = append(data, line...)
-		if newlines&(1<<i) != 0 {
-			data = append(data, '\n')
-		}
-	}
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != readRow(digestTop) {
-		return nil, errors.New("checksum mismatch; scan did not verify")
-	}
-	return data, nil
-}
-
-func parsePageHeader(header string) (count int, newlines uint32, err error) {
-	badHeader := errors.New("unreadable Source Bound page header; check scan alignment")
-	fields := strings.Split(header, " ")
-	if len(fields) < 2 {
-		return 0, 0, badHeader
-	}
-	count, err = strconv.Atoi(fields[1])
-	if err != nil || count < 1 || count > maxRows {
-		return 0, 0, badHeader
-	}
-	if header == fmt.Sprintf("SB1 %d", count) {
-		return count, (uint32(1) << (count - 1)) - 1, nil
-	}
-	if len(fields) == 3 && fields[0] == "SB2" {
-		mask, err := strconv.ParseUint(fields[2], 16, maxRows)
-		if err == nil && mask < 1<<count && header == fmt.Sprintf("SB2 %d %x", count, mask) {
-			return count, uint32(mask), nil
-		}
-	}
-	return 0, 0, badHeader
 }

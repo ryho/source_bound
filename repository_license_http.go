@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -60,13 +59,16 @@ func (jobs *repositoryJobs) licensesHTTP(w http.ResponseWriter, r *http.Request)
 		writeJobError(w, err)
 		return
 	}
-	type review struct{ ID, Repository, SHA, License, Message string }
+	type review struct {
+		ID, Repository, SHA, License, Message string
+		Approved, Deleting                    bool
+	}
 	var snapshots []review
 	for i := len(rows) - 1; i >= 0 && len(snapshots) < 100; i-- {
 		record := rows[i]
-		if record.Status == "ready" {
+		if record.Status == "ready" || record.Status == snapshotDeleting {
 			job := jobFromRecord(record)
-			snapshots = append(snapshots, review{record.ID, record.Repository, record.SHA, record.License.ID, job.licenseMessage(true)})
+			snapshots = append(snapshots, review{record.ID, record.Repository, record.SHA, record.License.ID, job.licenseMessage(true), job.canDistribute(true), record.Status == snapshotDeleting})
 		}
 	}
 	renderLicensePage(w, "license-list", snapshots)
@@ -80,23 +82,6 @@ type licenseReviewFile struct {
 func (jobs *repositoryJobs) licenseReviewFiles(ctx context.Context, job repositoryJob) []licenseReviewFile {
 	matches := job.license.RootFiles
 	github := githubSHA.MatchString(job.commitSHA) && !isZipSource(job.repository)
-	legacy := len(matches) == 0
-	if legacy {
-		// Before root file paths were stored, assessment evidence named the file.
-		seen := map[string]bool{}
-		for _, evidence := range job.license.Evidence {
-			name, unknown := strings.CutPrefix(evidence, "Unrecognized license text: ")
-			if !unknown {
-				name, _, _ = strings.Cut(evidence, ": ")
-			}
-			license, _ := legalFile(name)
-			if !license || !fs.ValidPath(name) || strings.Contains(name, "/") || seen[name] {
-				continue
-			}
-			seen[name] = true
-			matches = append(matches, licenseFileMatch{Path: name})
-		}
-	}
 	lookup, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	files := make([]licenseReviewFile, 0, len(matches))
@@ -106,7 +91,7 @@ func (jobs *repositoryJobs) licenseReviewFiles(ctx context.Context, job reposito
 			blob := url.URL{Scheme: "https", Host: "github.com", Path: "/" + job.repository + "/blob/" + job.commitSHA + "/" + match.Path}
 			file.URL = blob.String()
 		}
-		if github && jobs.github != nil && (legacy || (match.Percent != nil && *match.Percent < 100 && len(match.Unmatched) == 0)) {
+		if github && jobs.github != nil && match.Percent != nil && *match.Percent < 100 && len(match.Unmatched) == 0 {
 			endpoint := job.repository + "/contents/" + url.PathEscape(match.Path) + "?ref=" + job.commitSHA
 			var content struct {
 				Content, Encoding string
@@ -137,7 +122,7 @@ func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Req
 		writeJobError(w, err)
 		return
 	}
-	if job.status != "ready" {
+	if job.status != "ready" && job.status != snapshotDeleting {
 		writeJobError(w, errNotFound)
 		return
 	}
@@ -157,10 +142,10 @@ func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Req
 		Repository, Snapshot, SourceURL, ReviewURL, License, Message string
 		Evidence, Files                                              []string
 		LicenseFiles                                                 []licenseReviewFile
-		CanApprove, Archive, AtCost, ReviewAtCostOnly                bool
-		ReviewBasis, ApprovalToken, PricingToken                     string
+		CanApprove, Archive, AtCost, ReviewAtCostOnly, Deleting      bool
+		ReviewBasis, ApprovalToken, PricingToken, DeleteToken        string
 	}{job.repository, snapshotPageURL(job.id), source, reviewURL, job.license.ID, job.licenseMessage(true),
-		job.license.Evidence, files, jobs.licenseReviewFiles(r.Context(), job), !job.canDistribute(true) && job.printFileCount > 0, archive, job.atCost, job.reviewAtCostOnly, job.reviewBasis, jobs.adminReviewToken(reviewURL), jobs.adminReviewToken(reviewURL + "/pricing")})
+		job.license.Evidence, files, jobs.licenseReviewFiles(r.Context(), job), !job.canDistribute(true) && job.printFileCount > 0, archive, job.atCost, job.reviewAtCostOnly, job.status == snapshotDeleting, job.reviewBasis, jobs.adminReviewToken(reviewURL), jobs.adminReviewToken(reviewURL + "/pricing"), jobs.adminReviewToken(reviewURL + "/delete")})
 }
 
 // The token binds an authenticated review form to its action. It works

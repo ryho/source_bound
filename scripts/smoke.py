@@ -62,12 +62,10 @@ def verify_volumes(base, job):
         path = Path(directory) / "volume.pdf"
         for volume in volumes:
             number = volume["number"]
-            download = pdf_details(base + volume["pdfUrl"], path)
-            assert download == (volume["pages"], 630.0, 810.0), download
             print_pages = volume["pages"]
             assert 32 <= print_pages <= 800
             root = f'{base}/repositories/{job["id"]}/print-files/{number}'
-            interior = pdf_details(root + "/interior.pdf", path)
+            interior = pdf_details(base + volume["pdfUrl"], path)
             cover = pdf_details(root + "/cover.pdf", path)
             width = int(1242 + (print_pages / 444 + 0.06) * 72 + 0.5)
             assert interior == (print_pages, 630.0, 810.0), interior
@@ -127,9 +125,9 @@ def main():
     if not job.get("pdfUrl") and not any(volume.get("pdfUrl") for volume in job.get("volumes", [])):
         raise SystemExit(f'{base}{job["permalink"]}: {job.get("licenseMessage", "PDF downloads are unavailable.")}')
     count = verify_volumes(base, job)
-    with urllib.request.urlopen(base + "/repositories?" + urllib.parse.urlencode({"url": job["repositoryUrl"]}), timeout=20) as response:
-        if job["permalink"] not in response.read().decode():
-            raise RuntimeError("the generated snapshot is missing from print history")
+    history = request_json(base + "/v1/prints?" + urllib.parse.urlencode({"repository": job["repositoryUrl"]}))
+    if not any(run["URL"] == job["permalink"] for run in history.get("Prints", [])):
+        raise RuntimeError("the generated snapshot is missing from print history")
     if args.checkout:
         verify_checkout(base, job, count)
     print("Smoke test passed:", base + job["permalink"])

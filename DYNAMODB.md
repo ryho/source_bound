@@ -29,9 +29,9 @@ PDFs remain in the artifact directory across server restarts.
 ## AWS
 
 Leave `SOURCEBOUND_DYNAMODB_ENDPOINT` unset. Set AWS_REGION,
-SOURCEBOUND_DYNAMODB_TABLE and SOURCEBOUND_S3_BUCKET. The task uses its IAM role.
-The CloudFormation template in deploy/aws/staging.yml creates an on-demand table,
-the `by-kind` index, and grants the task access. It no longer provisions RDS.
+SOURCEBOUND_DYNAMODB_TABLE and SOURCEBOUND_S3_BUCKET. The Lambda functions use their IAM roles.
+The serverless template in `deploy/aws/serverless.yml` creates an on-demand
+table and grants the Lambda functions access.
 
 The table uses string partition key `pk`, plus a global secondary index
 `by-kind` with string partition key `kind` and numeric sort key `created`.
@@ -43,9 +43,7 @@ AWS uses presigned S3 URLs.
 
 Repository history uses the by-repoKey index. Pending and active work uses the
 sparse by-work index, so normal requests and worker checks no longer enumerate
-all stored snapshots or orders. Admin lists still use by-kind. DynamoDB Local
-automatically adds and backfills the new indexes when upgrading an older local
-table. The standalone server runs local workers for development. The new
+all stored snapshots or orders. Admin lists still use by-kind. DynamoDB Local creates the required indexes. The standalone server runs local workers for development. The new
 [serverless deployment](deploy/aws/SERVERLESS.md) uses Lambda and DynamoDB Streams
 with no continuously running application server.
 
