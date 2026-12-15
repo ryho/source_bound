@@ -5,15 +5,15 @@ import (
 	"strings"
 )
 
-// Promote the root README before paginating so contents, file IDs, checksums and
-// volume boundaries all describe the same order. Leave the caller's slice intact.
-func readmeFirst(files []sourceFile) []sourceFile {
-	first, best := -1, 100
+// Prefer a root README. Imported ZIPs can fall back to the shallowest README.
+func readmeIndex(files []sourceFile, allowNested bool) int {
+	first, best := -1, 0
 	for i, file := range files {
-		if strings.Contains(file.name, "/") {
+		depth := strings.Count(file.name, "/")
+		if depth > 0 && !allowNested {
 			continue
 		}
-		name := strings.ToLower(file.name)
+		name := strings.ToLower(path.Base(file.name))
 		if strings.TrimSuffix(name, path.Ext(name)) != "readme" && name != "readme" {
 			continue
 		}
@@ -28,10 +28,19 @@ func readmeFirst(files []sourceFile) []sourceFile {
 		case "readme.txt":
 			priority = 3
 		}
-		if priority < best {
+		priority += depth * 20
+		if first < 0 || priority < best {
 			first, best = i, priority
 		}
 	}
+	return first
+}
+
+func readmeFirst(files []sourceFile) []sourceFile {
+	return promoteSourceFile(files, readmeIndex(files, false))
+}
+
+func promoteSourceFile(files []sourceFile, first int) []sourceFile {
 	if first <= 0 {
 		return files
 	}

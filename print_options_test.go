@@ -44,3 +44,16 @@ func TestPrintPricesCoverSupplierAndProcessing(t *testing.T) {
 		t.Fatal("negative copies accepted")
 	}
 }
+
+func TestAtCostPrintQuoteIncludesProcessingWithoutMargin(t *testing.T) {
+	for _, copies := range []int{1, 3, 10} {
+		quote := printQuote{atCost: true, shipping: 499, vendorCost: 3051, lineCosts: []int64{1200, 1300}}
+		if err := pricePrintQuote(&quote, copies, 2, 500, 290); err != nil {
+			t.Fatal(err)
+		}
+		// ceil(($30.51 + $0.30) / 0.971) = $31.74 before copy rounding.
+		if difference := quote.booksAmount() + quote.shipping - 3174; difference < 0 || difference >= int64(copies) {
+			t.Fatalf("%d copies: unexpected price difference of %d cents", copies, difference)
+		}
+	}
+}

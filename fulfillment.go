@@ -110,16 +110,19 @@ func (jobs *repositoryJobs) fulfillClaim(ctx context.Context, claim fulfillmentC
 		})
 		return saveErr
 	}
-	return jobs.saveLuluJob(save, claim.orderID, jobID, "CREATED")
+	return jobs.saveLuluJob(save, claim.orderID, luluJobStatus{ID: jobID}, "CREATED")
 }
 
-func (jobs *repositoryJobs) saveLuluJob(ctx context.Context, id string, jobID int64, status string) error {
+func (jobs *repositoryJobs) saveLuluJob(ctx context.Context, id string, job luluJobStatus, status string) error {
 	return jobs.store.update(ctx, "order", id, func(r *storedRecord) error {
 		if r.LuluStatus != "submitting" && r.LuluStatus != "needs_review" && r.LuluStatus != "submitted" {
 			return errConflict
 		}
 		r.LuluStatus = "submitted"
-		r.LuluID = jobID
+		r.LuluID = job.ID
+		if paid := job.paidCostCents(); paid > 0 {
+			r.LuluPaidCents = paid
+		}
 		r.VendorStatus = status
 		r.RefreshAt = time.Now().Unix() + 60
 		r.Address = luluAddress{}
@@ -146,9 +149,28 @@ func (jobs *repositoryJobs) runFulfillment(ctx context.Context) {
 type luluJobStatus struct {
 	ID         int64  `json:"id"`
 	ExternalID string `json:"external_id"`
-	Status     struct {
+	Costs      struct {
+		Currency string `json:"currency"`
+		Total    string `json:"total_cost_incl_tax"`
+	} `json:"costs"`
+	Status struct {
 		Name string `json:"name"`
 	} `json:"status"`
+}
+
+// Lulu reports the tax-inclusive job total and a state that confirms payment
+// has cleared. Created and unpaid jobs can also include costs.
+func (job luluJobStatus) paidCostCents() int64 {
+	switch job.Status.Name {
+	case "PRODUCTION_DELAYED", "PRODUCTION_READY", "IN_PRODUCTION", "SHIPPED":
+		if job.Costs.Currency == "USD" {
+			cents, err := dollarsToCents(job.Costs.Total)
+			if err == nil {
+				return cents
+			}
+		}
+	}
+	return 0
 }
 
 func (c *luluConfig) lookupJob(ctx context.Context, orderID string, id int64) (luluJobStatus, error) {
@@ -228,7 +250,7 @@ func (jobs *repositoryJobs) refreshLuluOnce(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("order %s: %w", claimed.ID, err)
 		}
-		return true, jobs.saveLuluJob(ctx, claimed.ID, job.ID, job.Status.Name)
+		return true, jobs.saveLuluJob(ctx, claimed.ID, job, job.Status.Name)
 	}
 	return false, nil
 }

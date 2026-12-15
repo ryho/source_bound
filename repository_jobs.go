@@ -21,19 +21,20 @@ type repositoryJobs struct {
 	enforceLicense bool
 }
 type repositoryJob struct {
-	id, repository, status, message string
-	branch, commitSHA, commitDate   string
-	createdAt                       int64
-	finishedAt                      optionalTimestamp
-	sourceFiles, skippedFiles       int
-	options                         editionOptions
-	omitted                         []string
-	volumePages                     []int
-	printPages                      []int
-	printFileCount                  int
-	artifactPrefix                  string
-	license                         licenseAssessment
-	licenseReviewed                 bool
+	id, repository, status, message           string
+	branch, commitSHA, commitDate             string
+	createdAt                                 int64
+	finishedAt                                optionalTimestamp
+	sourceFiles, skippedFiles                 int
+	options                                   editionOptions
+	omitted                                   []string
+	volumePages                               []int
+	printPages                                []int
+	printFileCount                            int
+	artifactPrefix                            string
+	license                                   licenseAssessment
+	licenseReviewed, atCost, reviewAtCostOnly bool
+	reviewBasis                               string
 }
 type repositoryClaim struct {
 	id, repository                 string
@@ -51,7 +52,7 @@ func jobFromRecord(r storedRecord) repositoryJob {
 	if len(pages) == 1 {
 		pages = nil
 	}
-	return repositoryJob{id: r.ID, repository: r.Repository, status: r.Status, message: r.Message, branch: r.Branch, commitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: optionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, volumePages: pages, printPages: r.PrintPages, printFileCount: len(r.PrintPages), artifactPrefix: r.Prefix, license: r.License, licenseReviewed: r.Reviewed}
+	return repositoryJob{id: r.ID, repository: r.Repository, status: r.Status, message: r.Message, branch: r.Branch, commitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: optionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, volumePages: pages, printPages: r.PrintPages, printFileCount: len(r.PrintPages), artifactPrefix: r.Prefix, license: r.License, licenseReviewed: r.Reviewed, atCost: r.AtCost, reviewAtCostOnly: r.ReviewAtCostOnly, reviewBasis: r.ReviewBasis}
 }
 func (jobs *repositoryJobs) create(ctx context.Context, e repositoryEdition, o editionOptions) (repositoryJob, error) {
 	r := storedRecord{ID: rand.Text(), Kind: "snapshot", Repository: e.repository, Status: "queued", Branch: e.branch, SHA: e.sha, Created: time.Now().Unix(), Options: o}
@@ -135,9 +136,10 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 	defer cancel()
 	edition := repositoryEdition{repository: claim.repository, branch: claim.branch, sha: claim.sha}
 	var err error
-	if claim.sha == "" {
+	archive, isZip := zipSource(claim.repository)
+	if !isZip && claim.sha == "" {
 		edition, err = resolveRepositoryEdition(work, client, claim.repository)
-	} else {
+	} else if !isZip {
 		edition.committed, err = time.Parse(time.RFC3339, claim.date)
 	}
 	var files, selected []sourceFile
@@ -150,7 +152,12 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 		err = json.Unmarshal([]byte(claim.optionsJSON), &options)
 	}
 	if err == nil {
-		files, skipped, err = fetchRepository(work, client, edition)
+		if isZip {
+			files, skipped, edition.sha, err = fetchZipSource(work, archive)
+			edition.committed = time.Now().UTC()
+		} else {
+			files, skipped, err = fetchRepository(work, client, edition)
+		}
 	}
 	if err == nil {
 		selected, omitted, err = selectEditionFiles(files, options)
@@ -159,6 +166,7 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 		edition.mode = options.Mode
 		edition.loadArtwork = randomCoverArtworkLoader()
 		license = assessRepositoryLicense(files, selected)
+		edition.repeatReadme = license.Status == licenseMissing
 		var appendix [][]string
 		appendix, err = repositoryNotices(files, selected)
 		if err == nil {
@@ -221,6 +229,9 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 		r.Prefix = prefix
 		r.License = license
 		r.Reviewed = false
+		r.ReviewAtCostOnly = false
+		r.ReviewBasis = ""
+		r.ReviewedAt = 0
 		r.Finished = time.Now().Unix()
 		r.Lease = 0
 		r.Pages = nil

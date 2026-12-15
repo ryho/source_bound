@@ -41,10 +41,10 @@ Parameters:
     Description: Margin per physical book, added after the full supplier cost.
   PaymentReserveBPS:
     Type: Number
-    Default: 500
+    Default: 290
     MinValue: 0
     MaxValue: 2500
-    Description: Processing reserve in basis points; 500 means 5 percent, plus 30 cents per order.
+    Description: Processing reserve in basis points; 290 means 2.9 percent, plus 30 cents per order.
   StripeSecretKey:
     Type: String
     NoEcho: true

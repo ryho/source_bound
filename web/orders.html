@@ -32,6 +32,7 @@
       <dt>Shipping</dt><dd>{{.Shipping}}</dd>
       {{if .Tax}}<dt>Tax</dt><dd>{{.Tax}}</dd>{{end}}
       {{if .Total}}<dt>Paid</dt><dd>{{.Total}}</dd>{{end}}
+      {{if .LuluPaid}}<dt>Paid to Lulu</dt><dd>{{.LuluPaid}}</dd>{{end}}
       {{if .VendorStatus}}<dt>Lulu status</dt><dd>{{.VendorStatus}}</dd>{{end}}
     </dl>
   </article>
@@ -52,9 +53,12 @@
   <article>
     <h2><a href="/orders/{{.ID}}">{{.Repository}}</a></h2>
     <p>{{.Status}}{{if .VendorStatus}} · {{.VendorStatus}}{{end}}</p>
-    <p>Paid {{.Total}}{{if .VendorCost}} · Lulu quote {{.VendorCost}}{{end}}{{if .LuluJob}} · Lulu job {{.LuluJob}}{{end}}</p>
-    {{if and $.Reconcile .Review}}
-      <form method="post" action="/admin/orders/{{.ID}}/reconcile"><button type="submit">Look for an existing Lulu job</button></form>
+    <p>Paid {{.Total}}{{if .LuluPaid}} · Paid to Lulu {{.LuluPaid}}{{else if .VendorCost}} · Lulu quote {{.VendorCost}}{{end}}{{if .LuluJob}} · Lulu job {{.LuluJob}}{{end}}</p>
+    {{if .ReconcileToken}}
+      <form method="post" action="/admin/orders/{{.ID}}/reconcile">
+        <input type="hidden" name="review_token" value="{{.ReconcileToken}}">
+        <button type="submit">{{if .Review}}Look for an existing Lulu job{{else}}Refresh Lulu payment{{end}}</button>
+      </form>
     {{end}}
   </article>
   {{else}}<p>No paid orders yet.</p>{{end}}

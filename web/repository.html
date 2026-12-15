@@ -77,7 +77,7 @@
     <nav><a href="/">Source Bound</a> · <a href="{{.HistoryURL}}">Print history</a></nav>
     <article>
       <h1>{{.Repository}}</h1>
-      <a href="{{.RepositoryUrl}}">View on GitHub</a>
+      <a href="{{.RepositoryUrl}}">{{if .Archive}}Download source ZIP{{else}}View on GitHub{{end}}</a>
       <section aria-label="Job status">
         {{if eq .Status "ready"}}
           {{if .Volumes}}
@@ -125,7 +125,10 @@
       <dl>
         <dt>Edition</dt>
         <dd>{{if eq .Edition "source"}}Source edition{{else}}Full repository{{end}}</dd>
-        {{if .CommitSha}}
+        {{if and .Archive .CommitSha}}
+          <dt>Archive SHA-256</dt>
+          <dd><code>{{.CommitSha}}</code></dd>
+        {{else if .CommitSha}}
           <dt>Branch</dt>
           <dd><code>{{.Branch}}</code></dd>
           <dt>Commit SHA</dt>

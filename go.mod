@@ -13,6 +13,7 @@ require (
 	github.com/awslabs/aws-lambda-go-api-proxy v0.16.2
 	github.com/google/licensecheck v0.3.1
 	github.com/signintech/gopdf v0.39.1
+	github.com/tinyrange/trex v0.0.0-20261211070427-6b527388eb11
 	golang.org/x/image v0.49.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -33,6 +34,10 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.45.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1 // indirect
 	github.com/aws/smithy-go v1.29.0 // indirect
+	github.com/klauspost/compress v1.18.6 // indirect
 	github.com/phpdave11/gofpdi v1.0.14-0.20211212211723-1f10f9844311 // indirect
+	github.com/pierrec/lz4/v4 v4.1.21 // indirect
 	github.com/pkg/errors v0.8.1 // indirect
+	go.starlark.net v0.0.0-20260630144053-529d8e869a14 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 )

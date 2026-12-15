@@ -66,7 +66,7 @@ func loadCheckoutSettings(setting func(string) string) (*checkoutConfig, error) 
 			return http.ErrUseLastResponse
 		}},
 	}
-	c.marginCents, c.reserveBPS = 500, 500
+	c.marginCents, c.reserveBPS = 500, 290
 	for key, target := range map[string]*int64{"SOURCEBOUND_PRINT_MARGIN_CENTS": &c.marginCents, "SOURCEBOUND_PAYMENT_RESERVE_BPS": &c.reserveBPS} {
 		if value := setting(key); value != "" {
 			parsed, e := strconv.ParseInt(value, 10, 64)
@@ -115,6 +115,10 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 	}
 	if quoteID := r.PostForm.Get("quote_id"); quoteID != "" {
 		jobs.checkoutSavedQuote(w, r, job, quoteID)
+		return
+	}
+	if job.atCost && (c.lulu == nil || !c.lulu.generatedFiles()) {
+		writeAPIError(w, http.StatusConflict, "At-cost checkout requires a current Lulu quote.")
 		return
 	}
 	volumes, err := checkoutVolumes(r.PostForm, max(len(job.volumePages), job.printFileCount))

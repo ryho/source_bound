@@ -65,10 +65,13 @@ func checkoutCopies(form url.Values) (int, error) {
 }
 
 // Include every supplier cost (including supplier tax/fees), a per-book margin,
-// and a processing reserve. Integer arithmetic always rounds upward.
+// and a processing reserve. At-cost pricing removes the per-book margin.
 func pricePrintQuote(quote *printQuote, copies, count int, margin, reserveBPS int64) error {
 	if copies < 1 || count < 1 || margin < 0 || margin > 100000 || reserveBPS < 0 || reserveBPS > 2500 || quote.vendorCost < quote.shipping || quote.vendorCost <= 0 || quote.vendorCost > 99999999 {
 		return errors.New("Invalid print pricing inputs")
+	}
+	if quote.atCost {
+		margin = 0
 	}
 	target := ((quote.vendorCost+margin*int64(copies*count)+30)*10000 + (10000 - reserveBPS) - 1) / (10000 - reserveBPS)
 	perSet := (target - quote.shipping + int64(copies) - 1) / int64(copies)

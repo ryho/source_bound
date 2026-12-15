@@ -65,6 +65,7 @@ func (jobs *repositoryJobs) bookEstimateHTTP(w http.ResponseWriter, r *http.Requ
 		for _, cost := range quote.lineCosts {
 			quote.vendorCost += cost
 		}
+		quote.atCost = record.AtCost
 		err = pricePrintQuote(&quote, copies, len(volumes), c.marginCents, c.reserveBPS)
 	}
 	if err != nil {

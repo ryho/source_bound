@@ -1,15 +1,25 @@
 package main
 
 import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
 
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
+	"time"
+
+	"github.com/google/licensecheck"
 )
 
 //go:embed web/licenses.html
@@ -62,6 +72,65 @@ func (jobs *repositoryJobs) licensesHTTP(w http.ResponseWriter, r *http.Request)
 	renderLicensePage(w, "license-list", snapshots)
 }
 
+type licenseReviewFile struct {
+	Path, URL, Match string
+	Unmatched        []string
+}
+
+func (jobs *repositoryJobs) licenseReviewFiles(ctx context.Context, job repositoryJob) []licenseReviewFile {
+	matches := job.license.RootFiles
+	github := githubSHA.MatchString(job.commitSHA) && !isZipSource(job.repository)
+	legacy := len(matches) == 0
+	if legacy {
+		// Before root file paths were stored, assessment evidence named the file.
+		seen := map[string]bool{}
+		for _, evidence := range job.license.Evidence {
+			name, unknown := strings.CutPrefix(evidence, "Unrecognized license text: ")
+			if !unknown {
+				name, _, _ = strings.Cut(evidence, ": ")
+			}
+			license, _ := legalFile(name)
+			if !license || !fs.ValidPath(name) || strings.Contains(name, "/") || seen[name] {
+				continue
+			}
+			seen[name] = true
+			matches = append(matches, licenseFileMatch{Path: name})
+		}
+	}
+	lookup, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	files := make([]licenseReviewFile, 0, len(matches))
+	for _, match := range matches {
+		file := licenseReviewFile{Path: match.Path, Match: "Unavailable"}
+		if github {
+			blob := url.URL{Scheme: "https", Host: "github.com", Path: "/" + job.repository + "/blob/" + job.commitSHA + "/" + match.Path}
+			file.URL = blob.String()
+		}
+		if github && jobs.github != nil && (legacy || (match.Percent != nil && *match.Percent < 100 && len(match.Unmatched) == 0)) {
+			endpoint := job.repository + "/contents/" + url.PathEscape(match.Path) + "?ref=" + job.commitSHA
+			var content struct {
+				Content, Encoding string
+				Size              int
+			}
+			if err := readGitHubJSON(lookup, jobs.github, endpoint, &content); err == nil && content.Encoding == "base64" && content.Size <= 128<<10 {
+				if data, err := base64.StdEncoding.DecodeString(content.Content); err == nil && len(data) == content.Size {
+					coverage := licensecheck.Scan(data)
+					if match.Percent == nil {
+						match.Percent = &coverage.Percent
+					}
+					match.Unmatched = unmatchedLicenseText(data, coverage)
+				}
+			}
+		}
+		if match.Percent != nil {
+			file.Match = fmt.Sprintf("%.2f%%", *match.Percent)
+		}
+		file.Unmatched = match.Unmatched
+		files = append(files, file)
+	}
+	return files
+}
+
 func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Request) {
 	job, err := jobs.find(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -78,27 +147,84 @@ func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Req
 		files[i] = fmt.Sprintf("%s/print-files/%d/interior.pdf", reviewURL, i+1)
 	}
 	source := ""
-	if job.commitSHA != "" {
+	archive := isZipSource(job.repository)
+	if archive {
+		source = job.repository
+	} else if job.commitSHA != "" {
 		source = "https://github.com/" + job.repository + "/tree/" + job.commitSHA
 	}
 	renderLicensePage(w, "license-review", struct {
 		Repository, Snapshot, SourceURL, ReviewURL, License, Message string
 		Evidence, Files                                              []string
-		CanApprove                                                   bool
+		LicenseFiles                                                 []licenseReviewFile
+		CanApprove, Archive, AtCost, ReviewAtCostOnly                bool
+		ReviewBasis, ApprovalToken, PricingToken                     string
 	}{job.repository, "/repositories/" + job.id, source, reviewURL, job.license.ID, job.licenseMessage(true),
-		job.license.Evidence, files, job.license.Status == licenseCandidate && job.license.NoticesIncluded && !job.license.autoApproved() && !job.licenseReviewed})
+		job.license.Evidence, files, jobs.licenseReviewFiles(r.Context(), job), !job.canDistribute(true) && job.printFileCount > 0, archive, job.atCost, job.reviewAtCostOnly, job.reviewBasis, jobs.adminReviewToken(reviewURL), jobs.adminReviewToken(reviewURL + "/pricing")})
+}
+
+// The token binds an authenticated review form to its action. It works
+// through CloudFront even when the original Host or Origin is unavailable.
+func (jobs *repositoryJobs) adminReviewToken(action string) string {
+	mac := hmac.New(sha256.New, []byte(jobs.adminPassword))
+	mac.Write([]byte("sourcebound admin review:" + action))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (jobs *repositoryJobs) parseAdminReviewForm(w http.ResponseWriter, r *http.Request, action string) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxMetadataBytes)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid review form.", http.StatusBadRequest)
+		return false
+	}
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+		!hmac.Equal([]byte(r.PostForm.Get("review_token")), []byte(jobs.adminReviewToken(action))) {
+		http.Error(w, "Reload the license review page and submit the form again.", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func (jobs *repositoryJobs) savePrintPricingHTTP(w http.ResponseWriter, r *http.Request) {
+	if !jobs.parseAdminReviewForm(w, r, "/admin/licenses/"+r.PathValue("id")+"/pricing") {
+		return
+	}
+	pricing := r.PostForm.Get("pricing")
+	if pricing != "standard" && pricing != "at-cost" {
+		http.Error(w, "Choose a pricing option.", http.StatusBadRequest)
+		return
+	}
+	id := r.PathValue("id")
+	err := jobs.store.update(r.Context(), "snapshot", id, func(record *storedRecord) error {
+		if record.Status != "ready" || (record.ReviewAtCostOnly && pricing != "at-cost") {
+			return errConflict
+		}
+		record.AtCost = pricing == "at-cost"
+		return nil
+	})
+	if errors.Is(err, errConflict) {
+		http.Error(w, "Pricing cannot be changed for this snapshot. Approvals without a book margin lock that pricing.", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/licenses/"+id, http.StatusSeeOther)
 }
 
 func (jobs *repositoryJobs) approveLicenseHTTP(w http.ResponseWriter, r *http.Request) {
-	origin, err := url.Parse(r.Header.Get("Origin"))
-	if err != nil || origin.Host != r.Host || (origin.Scheme != "https" && origin.Scheme != "http") ||
-		origin.User != nil || origin.Path != "" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		http.Error(w, "Approve from the license review page.", http.StatusForbidden)
+	if !jobs.parseAdminReviewForm(w, r, "/admin/licenses/"+r.PathValue("id")) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxMetadataBytes)
-	if err := r.ParseForm(); err != nil || r.PostForm.Get("confirmed") != "yes" {
+	if r.PostForm.Get("confirmed") != "yes" {
 		http.Error(w, "Confirm that the files and printed notices were reviewed.", http.StatusBadRequest)
+		return
+	}
+	basis := strings.TrimSpace(r.PostForm.Get("basis"))
+	scope := r.PostForm.Get("scope")
+	if basis == "" || len(basis) > 1000 || (scope != "standard" && scope != "at-cost") {
+		http.Error(w, "Record the permission you verified and choose an approval scope.", http.StatusBadRequest)
 		return
 	}
 	ctx := r.Context()
@@ -111,17 +237,27 @@ func (jobs *repositoryJobs) approveLicenseHTTP(w http.ResponseWriter, r *http.Re
 		writeJobError(w, err)
 		return
 	}
-	if job.status != "ready" || job.license.Status != licenseCandidate || !job.license.NoticesIncluded || !allowedPrintLicenses[job.license.ID] {
-		http.Error(w, "This snapshot needs a new license and notices assessment or is outside the license allowlist.", http.StatusConflict)
+	if job.status != "ready" || job.printFileCount == 0 || job.canDistribute(true) {
+		http.Error(w, "Manual approval is available for ready print files awaiting review.", http.StatusConflict)
 		return
 	}
 	err = jobs.store.update(ctx, "snapshot", job.id, func(record *storedRecord) error {
-		if !reflect.DeepEqual(record.License, job.license) || record.Status != "ready" || record.License.Status != licenseCandidate || !record.License.NoticesIncluded || !allowedPrintLicenses[record.License.ID] {
+		if !reflect.DeepEqual(record.License, job.license) || record.Status != "ready" || record.SHA != job.commitSHA || record.Prefix != job.artifactPrefix || jobFromRecord(*record).canDistribute(true) {
 			return errConflict
 		}
 		record.Reviewed = true
+		record.ReviewBasis = basis
+		record.ReviewedAt = time.Now().Unix()
+		record.ReviewAtCostOnly = scope == "at-cost"
+		if record.ReviewAtCostOnly {
+			record.AtCost = true
+		}
 		return nil
 	})
+	if errors.Is(err, errConflict) {
+		http.Error(w, "The snapshot changed during review. Reload the review page and try again.", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		writeJobError(w, err)
 		return

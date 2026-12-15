@@ -20,13 +20,14 @@ var ordersHTML string
 var ordersTemplate = template.Must(template.New("orders").Parse(ordersHTML))
 
 type orderView struct {
-	ID, Snapshot, Repository, Status, VendorStatus string
-	Subtotal, Shipping, Tax, Total, VendorCost     string
-	Volumes                                        []int
-	Copies                                         int
-	PrintOption                                    string
-	LuluJob                                        int64
-	Paid, Refresh, Review                          bool
+	ReconcileToken                                       string `json:"-"`
+	ID, Snapshot, Repository, Status, VendorStatus       string
+	Subtotal, Shipping, Tax, Total, VendorCost, LuluPaid string
+	Volumes                                              []int
+	Copies                                               int
+	PrintOption                                          string
+	LuluJob                                              int64
+	Paid, Refresh, Review                                bool
 }
 
 func orderPath(id string) string {
@@ -44,6 +45,9 @@ func orderFromRecord(r storedRecord) orderView {
 	if o.Paid {
 		o.Tax = money(r.Tax)
 		o.Total = money(r.Total)
+	}
+	if r.LuluPaidCents > 0 {
+		o.LuluPaid = money(r.LuluPaidCents)
 	}
 	if r.Destination != "" {
 		o.VendorCost = money(r.Cost)
@@ -126,7 +130,11 @@ func (jobs *repositoryJobs) orderAdminHTTP(w http.ResponseWriter, r *http.Reques
 	}{Reconcile: jobs.checkout != nil && jobs.checkout.lulu != nil}
 	for i := len(rows) - 1; i >= 0 && len(data.Orders) < 100; i-- {
 		if rows[i].Paid > 0 {
-			data.Orders = append(data.Orders, orderFromRecord(rows[i]))
+			order := orderFromRecord(rows[i])
+			if data.Reconcile && (order.Review || (order.LuluJob > 0 && order.LuluPaid == "")) {
+				order.ReconcileToken = jobs.adminReviewToken("/admin/orders/" + order.ID + "/reconcile")
+			}
+			data.Orders = append(data.Orders, order)
 		}
 	}
 	writeOrdersPage(w, "admin", data)
@@ -137,8 +145,7 @@ func (jobs *repositoryJobs) reconcileOrderHTTP(w http.ResponseWriter, r *http.Re
 		http.Error(w, "Lulu is unavailable.", http.StatusServiceUnavailable)
 		return
 	}
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("Origin") != jobs.checkout.origin {
-		http.Error(w, "Reconcile from the orders page.", http.StatusForbidden)
+	if !jobs.parseAdminReviewForm(w, r, r.URL.Path) {
 		return
 	}
 	id := r.PathValue("id")
@@ -158,7 +165,7 @@ func (jobs *repositoryJobs) reconcileOrderHTTP(w http.ResponseWriter, r *http.Re
 		return
 	}
 	ctx := r.Context()
-	if err := jobs.saveLuluJob(ctx, id, job.ID, job.Status.Name); err != nil {
+	if err := jobs.saveLuluJob(ctx, id, job, job.Status.Name); err != nil {
 		writeJobError(w, err)
 		return
 	}

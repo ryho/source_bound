@@ -53,7 +53,6 @@
     <section>
       <h2>Generate PDFs</h2>
       <form id="snapshot-form" data-repository-url="{{.RepositoryURL}}">
-        <p id="current-commit" class="meta" role="status"></p>
         <label for="edition">Edition</label>
         <select id="edition">
           <option value="source">Source edition</option>
@@ -67,6 +66,7 @@
           <label for="exclude-paths">Always exclude</label>
           <textarea id="exclude-paths" rows="2"></textarea>
         </details>
+        <p id="current-commit" class="meta" role="status"></p>
         <button type="submit">Generate PDFs</button>
         <p id="snapshot-status" role="status"></p>
       </form>

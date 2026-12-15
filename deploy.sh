@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+sh scripts/build-lambda.sh
 
 sam deploy \
   --template-file deploy/aws/serverless.yml \
@@ -6,11 +10,4 @@ sam deploy \
   --region us-east-1\
   --no-confirm-changeset
 
-aws s3 sync site/ s3://sourcebound-website-l9qiiawguyen/ \
-  --cache-control 'public,max-age=300' \
-  --region us-east-1 \
-  --only-show-errors
-
-aws cloudfront create-invalidation \
-  --distribution-id E1PDXNLRJWORU3 \
-  --paths '/*'
+./deploy_static.sh

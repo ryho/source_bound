@@ -92,3 +92,38 @@ func TestReadmeSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestMissingLicenseRepeatsReadmeWithinVolumeBudget(t *testing.T) {
+	readme := []byte("License terms in README\n")
+	files := []sourceFile{
+		{"pgp262si/readme.doc", readme},
+		{"pgp262si/main.c", []byte(strings.Repeat("source\n", maxPaperbackPages*bookRows*2))},
+	}
+	first := readmeIndex(files, true)
+	if first != 0 {
+		t.Fatalf("unexpected archive README index: %d", first)
+	}
+	pages, contents, err := paginateFiles(files, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	volumes := planVolumesWithReadme(pages, contents, 1, true)
+	if len(volumes) < 2 {
+		t.Fatal("expected multiple volumes")
+	}
+	var recovered []byte
+	for _, v := range volumes {
+		if v.contents[0].path != files[0].name || v.contents[0].start != 0 || !bytes.Equal(v.pages[0].data, readme) {
+			t.Fatal("volume does not start with the complete README")
+		}
+		if v.contents[1].start != 1 || len(v.pages)+bookFrontPages(len(v.contents))+1 > maxPaperbackPages {
+			t.Fatal("README offset or page budget is incorrect")
+		}
+		for _, p := range v.pages[1:] {
+			recovered = append(recovered, p.data...)
+		}
+	}
+	if !bytes.Equal(recovered, files[1].data) {
+		t.Fatal("source bytes changed during volume planning")
+	}
+}

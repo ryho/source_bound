@@ -33,13 +33,14 @@ var (
 )
 
 type repositoryEdition struct {
-	repository  string
-	branch      string
-	sha         string
-	committed   time.Time
-	mode        string
-	artwork     *coverArtwork
-	loadArtwork func(context.Context) (*coverArtwork, error)
+	repository   string
+	branch       string
+	sha          string
+	committed    time.Time
+	mode         string
+	artwork      *coverArtwork
+	repeatReadme bool
+	loadArtwork  func(context.Context) (*coverArtwork, error)
 }
 
 func githubRepositorySlug(rawURL string) (string, error) {

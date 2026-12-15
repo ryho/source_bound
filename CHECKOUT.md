@@ -22,7 +22,7 @@ taxes, handling charges, and the processing reserve on delivery.
 Lulu supplies the current costs for the selected books, quantities, and address.
 Pricing includes the complete supplier total, including supplier taxes and fees,
 then adds a configurable margin per physical book and processing reserve.
-The default margin is $5/book. The reserve defaults to 5% plus $0.30/order.
+The default margin is $5/book. The reserve defaults to 2.9% plus $0.30/order.
 These are pricing assumptions, not a guarantee of every payment method's fees.
 Books and delivery are itemized; Stripe Tax estimates customer tax before the
 redirect and confirms it in Checkout. No extra supplier charges are collected

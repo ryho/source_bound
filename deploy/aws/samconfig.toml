@@ -6,7 +6,7 @@ resolve_s3 = true
 s3_prefix = "sourcebound"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "EnablePayments=\"true\" EnableAdmin=\"true\" SandboxSecretsParameter=\"/sourcebound/sandbox/credentials\" WorkerConcurrency=\"0\" RefreshConcurrency=\"0\" PublicURL=\"https://d1fjh5bqwt91za.cloudfront.net\""
+parameter_overrides = "EnablePayments=\"true\" EnableAdmin=\"true\" SandboxSecretsParameter=\"/sourcebound/sandbox/credentials\" WorkerConcurrency=\"0\" RefreshConcurrency=\"0\" PublicURL=\"https://d1fjh5bqwt91za.cloudfront.net\" PaymentReserveBPS=290"
 image_repositories = []
 disable_rollback = true
 

@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"math"
+	"net/url"
+	"path"
 	"strings"
 
 	"github.com/signintech/gopdf"
@@ -49,15 +51,21 @@ func renderPaperbackCover(edition repositoryEdition, number, total, pages int) (
 	pdf.Line(front+inset, 122, size.W-paperbackBleed-inset, 122)
 	pdf.SetTextColor(31, 61, 49)
 	owner, name, _ := strings.Cut(edition.repository, "/")
+	sourceLabel, digestLabel := "GitHub source snapshot", "Commit "
+	if archive, ok := zipSource(edition.repository); ok {
+		u, _ := url.Parse(archive)
+		owner, name = u.Host, path.Base(u.Path)
+		sourceLabel, digestLabel = "ZIP source snapshot", "SHA-256 "
+	}
 	for _, line := range []bookLine{
 		{front + inset, 100, 13, "Source Bound"},
 		{front + inset, 268, 23, owner + " /"},
 		{front + inset, 326, 40, name},
 		{front + inset, 408, 18, fmt.Sprintf("Volume %d of %d", number, total)},
-		{front + inset, 705, 12, "GitHub source snapshot"},
+		{front + inset, 705, 12, sourceLabel},
 		{paperbackBleed + inset, 100, 20, "About this volume"},
-		{paperbackBleed + inset, 157, 13, "github.com/" + edition.repository},
-		{paperbackBleed + inset, 190, 11, "Commit " + edition.sha},
+		{paperbackBleed + inset, 157, 13, strings.TrimPrefix(repositorySourceURL(edition.repository), "https://")},
+		{paperbackBleed + inset, 190, 11, digestLabel + edition.sha},
 		{paperbackBleed + inset, 223, 12, fmt.Sprintf("Volume %d of %d · %d interior pages", number, total, pages)},
 	} {
 		if err := write(line.x, line.y, line.size, line.text); err != nil {

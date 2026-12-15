@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +67,14 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	baseFrontPages := bookFrontPages(len(contents))
 	frontPages := baseFrontPages + noticesPages
 	owner, name, _ := strings.Cut(edition.repository, "/")
+	sourceLabel, branchLabel, shaLabel, dateLabel := "REPOSITORY", "BRANCH", "COMMIT SHA", "COMMIT DATE"
+	commitURL := repositorySourceURL(edition.repository) + "/commit/" + edition.sha
+	if archive, ok := zipSource(edition.repository); ok {
+		u, _ := url.Parse(archive)
+		owner, name = u.Host, path.Base(u.Path)
+		sourceLabel, branchLabel, shaLabel, dateLabel = "SOURCE URL", "FORMAT", "ARCHIVE SHA-256", "FETCH DATE"
+		commitURL = archive
+	}
 	pdf.SetInfo(gopdf.PdfInfo{Title: edition.repository, Subject: "Source edition at " + edition.sha})
 	pdf.SetTextColor(40, 84, 66)
 	rule(104)
@@ -75,6 +85,9 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	branch, err := fit(edition.branch, 13, bookRight-bookLeft-128)
 	if err != nil {
 		return 0, err
+	}
+	if _, archive := zipSource(edition.repository); archive {
+		branch = "ZIP archive"
 	}
 	editionLabel := "Repository source edition"
 	if edition.mode == fullEdition {
@@ -102,19 +115,19 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	pdf.AddPage()
 	pdf.SetTextColor(24, 40, 32)
 	rule(120)
-	repository, err := fit("github.com/"+edition.repository, 13, bookRight-bookLeft)
+	repository, err := fit(strings.TrimPrefix(repositorySourceURL(edition.repository), "https://"), 13, bookRight-bookLeft)
 	if err != nil {
 		return 0, err
 	}
 	if err := writeLines(
 		bookLine{bookLeft, 103, 34, "About this edition"},
-		bookLine{bookLeft, 169, 10, "REPOSITORY"},
+		bookLine{bookLeft, 169, 10, sourceLabel},
 		bookLine{bookLeft, 191, 13, repository},
-		bookLine{bookLeft, 228, 10, "BRANCH"},
+		bookLine{bookLeft, 228, 10, branchLabel},
 		bookLine{bookLeft, 250, 13, branch},
-		bookLine{bookLeft, 287, 10, "COMMIT SHA"},
-		bookLine{bookLeft, 309, 12, edition.sha},
-		bookLine{bookLeft, 346, 10, "COMMIT DATE"},
+		bookLine{bookLeft, 287, 10, shaLabel},
+		bookLine{bookLeft, 309, 10, edition.sha},
+		bookLine{bookLeft, 346, 10, dateLabel},
 		bookLine{bookLeft, 368, 13, humanTimestamp(edition.committed)},
 		bookLine{bookLeft, 448, 16, "Recovering the source"},
 		bookLine{bookLeft, 474, 11, fmt.Sprintf("Scan calibration page %d and the source pages at 300 DPI in grayscale.", frontPages)},
@@ -153,7 +166,7 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		}
 		pdf.AddExternalLink(art.sourceURL(), bookLeft+bleed, 620+bleed, bookRight-bookLeft, 84)
 	}
-	pdf.AddExternalLink("https://github.com/"+edition.repository+"/commit/"+edition.sha, bookLeft+bleed, 296+bleed, bookRight-bookLeft, 16)
+	pdf.AddExternalLink(commitURL, bookLeft+bleed, 296+bleed, bookRight-bookLeft, 16)
 
 	for i, entry := range contents {
 		row := i % bookTOCRows

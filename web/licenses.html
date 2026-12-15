@@ -30,17 +30,60 @@
   <nav><a href="/admin/licenses">License reviews</a> · <a href="{{.Snapshot}}">Snapshot page</a></nav>
   <article>
     <h1>{{.Repository}}</h1>
-    {{if .SourceURL}}<a href="{{.SourceURL}}">View the exact commit on GitHub</a>{{end}}
+    {{if .SourceURL}}<a href="{{.SourceURL}}">{{if .Archive}}Download source ZIP{{else}}View the exact commit on GitHub{{end}}</a>{{end}}
     {{if .License}}<h2>{{.License}}</h2>{{end}}
     <p>{{.Message}}</p>
+    {{if .LicenseFiles}}
+      <h2>License files</h2>
+      <ul>
+        {{range .LicenseFiles}}
+          <li>{{if .URL}}<a href="{{.URL}}">{{.Path}} on GitHub</a>{{else}}<code>{{.Path}}</code>{{end}} · Text match <strong>{{.Match}}</strong>
+          {{if .Unmatched}}
+            <details>
+              <summary>Unmatched text excerpts</summary>
+              {{range .Unmatched}}<pre style="white-space: pre-wrap; overflow-wrap: anywhere">{{.}}</pre>{{end}}
+            </details>
+          {{end}}
+          </li>
+        {{end}}
+      </ul>
+      <p>The percentage is how much of the original file the scanner matched.</p>
+    {{end}}
     {{if .Evidence}}<ul>{{range .Evidence}}<li>{{.}}</li>{{end}}</ul>{{end}}
     {{if .Files}}
       <h2>Production interiors</h2>
       <ol>{{range .Files}}<li><a href="{{.}}">Review PDF</a></li>{{end}}</ol>
     {{end}}
+    <h2>Print pricing</h2>
+    {{if .ReviewAtCostOnly}}
+    <p>Pricing is locked to supplier cost plus processing by this approval.</p>
+    {{else}}
+    <form method="post" action="{{.ReviewURL}}/pricing">
+      <input type="hidden" name="review_token" value="{{.PricingToken}}">
+      <label for="print-pricing">Pricing for this snapshot</label>
+      <select id="print-pricing" name="pricing">
+        <option value="standard" {{if not .AtCost}}selected{{end}}>Standard pricing</option>
+        <option value="at-cost" {{if .AtCost}}selected{{end}}>Supplier cost + processing (no book margin)</option>
+      </select>
+      <button type="submit">Save pricing</button>
+      <p>This option includes Lulu’s quoted cost and a payment processing allowance. Applicable sales tax is added at checkout.</p>
+    </form>
+    {{end}}
+    {{if .ReviewBasis}}<p><strong>Recorded permission</strong> {{.ReviewBasis}}</p>{{end}}
     {{if .CanApprove}}
+      <h2>Manual license approval</h2>
       <form method="post" action="{{.ReviewURL}}">
-        <p><label><input type="checkbox" name="confirmed" value="yes" required> I verified commercial redistribution permission for the included files and the required notices in every volume sold separately.</label></p>
+        <input type="hidden" name="review_token" value="{{.ApprovalToken}}">
+        <p><label for="approval-basis">Permission verified (license clause, source, or written permission)</label></p>
+        <textarea id="approval-basis" name="basis" rows="4" maxlength="1000" required></textarea>
+        <p><label for="approval-scope">Approval scope</label>
+          <select id="approval-scope" name="scope" required>
+            <option value="">Choose a scope</option>
+            <option value="at-cost">Supplier cost + processing only</option>
+            <option value="standard">Standard sales allowed</option>
+          </select>
+        </p>
+        <p><label><input type="checkbox" name="confirmed" value="yes" required> I verified permission for the included files, public PDF downloads, and sales at the selected pricing scope. I checked that each volume includes the required notices.</label></p>
         <button type="submit">Approve this snapshot</button>
       </form>
     {{end}}

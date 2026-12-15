@@ -50,6 +50,7 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 		mux.HandleFunc("GET /admin/licenses", jobs.orderAdmin(jobs.licensesHTTP))
 		mux.HandleFunc("GET /admin/licenses/{id}", jobs.orderAdmin(jobs.licenseReviewHTTP))
 		mux.HandleFunc("POST /admin/licenses/{id}", jobs.orderAdmin(jobs.approveLicenseHTTP))
+		mux.HandleFunc("POST /admin/licenses/{id}/pricing", jobs.orderAdmin(jobs.savePrintPricingHTTP))
 		mux.HandleFunc("GET /admin/licenses/{id}/print-files/{number}/{file}", jobs.orderAdmin(jobs.servePrintFile))
 		mux.HandleFunc("GET /admin/orders", jobs.orderAdmin(jobs.orderAdminHTTP))
 		mux.HandleFunc("POST /admin/orders/{id}/reconcile", jobs.orderAdmin(jobs.reconcileOrderHTTP))
@@ -64,9 +65,14 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 }
 
 func (jobs *repositoryJobs) lookupHTTP(w http.ResponseWriter, r *http.Request) {
-	slug, err := githubRepositorySlug(r.URL.Query().Get("url"))
+	slug, err := repositorySource(r.URL.Query().Get("url"))
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if archive, ok := zipSource(slug); ok {
+		w.Header().Set("Cache-Control", "no-store")
+		writeProtoJSON(w, http.StatusOK, &apiv1.RepositoryLookup{RepositoryUrl: archive})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -103,7 +109,7 @@ func (jobs *repositoryJobs) lookupHTTP(w http.ResponseWriter, r *http.Request) {
 func (job repositoryJob) apiMessage() *apiv1.RepositoryJob {
 	message := &apiv1.RepositoryJob{
 		Id:            job.id,
-		RepositoryUrl: "https://github.com/" + job.repository,
+		RepositoryUrl: repositorySourceURL(job.repository),
 		Status:        job.status,
 		Permalink:     "/repositories/" + job.id,
 		Error:         job.message,
@@ -173,7 +179,7 @@ func (jobs *repositoryJobs) submitHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid repository submission")
 		return
 	}
-	slug, err := githubRepositorySlug(submission.GetRepositoryUrl())
+	slug, err := repositorySource(submission.GetRepositoryUrl())
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
@@ -251,7 +257,8 @@ func (jobs *repositoryJobs) pageHTTP(w http.ResponseWriter, r *http.Request) {
 		Repository, HistoryURL, CheckoutPrice, CheckoutNotice string
 		PrintFiles                                            []links
 		QuoteShipping                                         bool
-	}{jobs.distributionMessage(job), job.repository, repositoryHistoryURL(job.repository), checkoutPrice, checkoutNotice, files, checkoutQuoteFieldsEnabled(jobs.checkout)}
+		Archive                                               bool
+	}{jobs.distributionMessage(job), job.repository, snapshotHistoryURL(job.repository), checkoutPrice, checkoutNotice, files, checkoutQuoteFieldsEnabled(jobs.checkout), isZipSource(job.repository)}
 	if err := repositoryTemplate.Execute(w, data); err != nil {
 		log.Printf("render repository page: %v", err)
 	}

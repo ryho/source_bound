@@ -91,3 +91,59 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`
 		})
 	}
 }
+
+func TestMITParenthesizedHeading(t *testing.T) {
+	const mit = `(The MIT License)
+
+Copyright (c) 2026 Example Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`
+	for _, test := range []struct {
+		text     string
+		approved bool
+	}{
+		{mit, true},
+		{mit + "\nAdditional condition: commercial redistribution requires written permission.", false},
+		{"Commercial redistribution is forbidden.\n" + mit, false},
+	} {
+		files := []sourceFile{{"LICENSE", []byte(test.text)}}
+		assessment := assessRepositoryLicense(files, files)
+		if len(assessment.RootFiles) != 1 || len(assessment.RootFiles[0].Unmatched) == 0 {
+			t.Fatalf("expected unmatched license excerpts: %+v", assessment.RootFiles)
+		}
+		if test.approved && assessment.RootFiles[0].Unmatched[0] != "(The MIT License)" {
+			t.Fatalf("unexpected unmatched heading: %q", assessment.RootFiles[0].Unmatched)
+		}
+		assessment.NoticesIncluded = true
+		if assessment.autoApproved() != test.approved {
+			t.Fatalf("expected automatic approval %t, got %+v", test.approved, assessment)
+		}
+	}
+}
+
+func TestGCCCopyingFileNames(t *testing.T) {
+	for _, name := range []string{"COPYING", "COPYING.LIB", "COPYING.RUNTIME", "COPYING3", "COPYING3.LIB"} {
+		if license, _ := legalFile(name); !license {
+			t.Errorf("%s was not recognized as a license file", name)
+		}
+	}
+	if license, _ := legalFile("copyingguide.md"); license {
+		t.Error("unrelated file identified as a license")
+	}
+}

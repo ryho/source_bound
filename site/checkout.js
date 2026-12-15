@@ -11,7 +11,7 @@ async function checkoutPage() {
  <label>Binding <select name="binding"><option value="standard">Paperback</option><option value="hardcover">Hardcover</option></select></label>
  <label>Cover finish <select name="finish"><option value="matte">Matte</option><option value="gloss">Gloss</option></select></label>
 </div>
- <p>Every cover is printed in color. Hardcover books have the artwork printed directly on the cover, without a dust jacket.</p><button type="button" class="secondary" data-book-price>See book prices</button><div class="book-estimate" aria-live="polite"></div></fieldset>
+ <p>Every cover is printed in color. Hardcover books have the artwork printed directly on the cover, without a dust jacket.</p><div class="book-estimate" aria-live="polite"></div></fieldset>
  <fieldset><legend>3. Delivery address</legend><p>US delivery. Use this same address at Stripe Checkout.</p><div class="checkout-fields shipping-fields"></div>
  <label>Delivery service <select name="shipping_level"><option value="">Lowest available price</option></select></label><p>Get a price to see available delivery services. Change the service and update your quote to compare.</p></fieldset>
  <button type="submit">Get my price</button><p role="status" class="quote-status"></p>`;
@@ -23,27 +23,61 @@ async function checkoutPage() {
  }
  const summary=el('section');summary.className='quote-summary';summary.hidden=true;
  const status=form.querySelector('.quote-status'),submit=form.querySelector('button[type=submit]'),shipping=form.querySelector('[name=shipping_level]');
- let quote,estimateSelection;
+ let quote, estimateSelection, estimateTimer, estimateRequest;
  const selectionKey=()=>[...choices.querySelectorAll('input:checked')].map(input=>input.value).join(',')+'|'+form.elements.copies.value+'|'+form.elements.binding.value+'|'+form.elements.finish.value;
- const estimate=form.querySelector('.book-estimate'),estimateButton=form.querySelector('[data-book-price]');
- function invalidate(){if(estimateSelection!==selectionKey())estimate.replaceChildren();quote=undefined;summary.hidden=true;const selected=[...form.querySelectorAll('[name=volume]:checked')].length,copies=Number(form.elements.copies.value)||1;form.querySelector('.book-count').textContent=`${selected} selected volume${selected===1?'':'s'} × ${copies} ${copies===1?'copy':'copies'} = ${selected*copies} books`;status.textContent=''}
+ const estimate=form.querySelector('.book-estimate');
+ function invalidate(){scheduleBookEstimate();quote=undefined;summary.hidden=true;const selected=[...form.querySelectorAll('[name=volume]:checked')].length,copies=Number(form.elements.copies.value)||1;form.querySelector('.book-count').textContent=`${selected} selected volume${selected===1?'':'s'} × ${copies} ${copies===1?'copy':'copies'} = ${selected*copies} books`;status.textContent=''}
  form.addEventListener('input',invalidate);form.addEventListener('change',event=>{if(event.target.name!=='shipping_level')shipping.value='';invalidate()});
  for(const button of form.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>{for(const input of choices.querySelectorAll('input'))input.checked=button.dataset.pick==='all'||input.value==='1';shipping.value='';invalidate()});
- invalidate();
  const dollars=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(value/100);
- estimateButton.addEventListener('click',async()=>{
-  const body=new URLSearchParams();body.set('selection','selected');body.set('copies',form.elements.copies.value);body.set('print_option',form.elements.binding.value+'-'+form.elements.finish.value);
-  for(const input of choices.querySelectorAll('input:checked'))body.append('volume',input.value);
-  if(!body.has('volume')){estimate.textContent='Select at least one volume.';return}
-  const signature=selectionKey;
-  const requested=signature();estimateButton.disabled=true;estimate.textContent='Checking book prices…';
-  try{
-   const result=await json('/v1/repositories/'+encodeURIComponent(id)+'/book-estimate',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
-   if(signature()!==requested){estimate.textContent='Your options changed. Check prices again.';return}
-   estimateSelection=requested;estimate.replaceChildren();el('h3','Estimated book prices',estimate);for(const line of result.lines)el('p',`Volume ${line.volume}: ${line.copies} × ${dollars(line.unitCents)} = ${dollars(line.totalCents)}`,estimate);
-   el('strong',`Books: ${dollars(result.booksCents)}`,estimate);el('p','Excludes delivery and customer sales tax. Estimate based on US printing costs; your address determines the final quote.',estimate);
-  }catch(error){estimate.textContent=error.message}finally{estimateButton.disabled=false}
- });
+ function scheduleBookEstimate() {
+  const selection = selectionKey();
+  if (selection === estimateSelection) return;
+  estimateSelection = selection;
+  clearTimeout(estimateTimer);
+  estimateRequest?.abort();
+
+  const volumes = [...choices.querySelectorAll('input:checked')];
+  if (!volumes.length) {
+   estimate.textContent = 'Select at least one volume.';
+   return;
+  }
+  if (!form.elements.copies.validity.valid) {
+   estimate.textContent = 'Choose between 1 and 10 copies of each volume.';
+   return;
+  }
+  const body = new URLSearchParams({
+   selection: 'selected',
+   copies: form.elements.copies.value,
+   print_option: form.elements.binding.value + '-' + form.elements.finish.value
+  });
+  for (const volume of volumes) body.append('volume', volume.value);
+
+  estimate.textContent = 'Checking book prices…';
+  const request = new AbortController();
+  estimateRequest = request;
+  estimateTimer = setTimeout(async () => {
+   try {
+    const result = await json('/v1/repositories/' + encodeURIComponent(id) + '/book-estimate', {
+     method: 'POST',
+     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+     body,
+     signal: request.signal
+    });
+    if (request.signal.aborted) return;
+    estimate.replaceChildren();
+    el('h3', 'Estimated book prices', estimate);
+    for (const line of result.lines) {
+     el('p', `Volume ${line.volume}: ${line.copies} × ${dollars(line.unitCents)} = ${dollars(line.totalCents)}`, estimate);
+    }
+    el('strong', `Books: ${dollars(result.booksCents)}`, estimate);
+    el('p', 'Excludes delivery and customer sales tax. Your address determines the final quote.', estimate);
+   } catch (error) {
+    if (!request.signal.aborted) estimate.textContent = error.message;
+   }
+  }, 300);
+ }
+ invalidate();
  form.addEventListener('submit',async event=>{
   event.preventDefault();invalidate();if(!form.querySelector('[name=volume]:checked')){status.textContent='Select at least one volume.';return}
   const body=new URLSearchParams(new FormData(form));body.set('selection','selected');body.set('print_option',body.get('binding')+'-'+body.get('finish'));
@@ -58,7 +92,7 @@ async function checkoutPage() {
    quote=result;summary.replaceChildren();el('h2','Your print quote',summary);el('p',result.printOption,summary);
    const list=el('ul',undefined,summary);for(const line of result.lines)el('li',`Volume ${line.volume}: ${line.copies} × ${dollars(line.unitCents)} = ${dollars(line.totalCents)}`,list);
    const totals=el('dl',undefined,summary);totals.className='quote-totals';for(const [label,value] of [['Books',result.booksCents],['Delivery',result.shippingCents],['Estimated sales tax',result.taxCents],['Estimated total',result.totalCents]]){el('dt',label,totals);el('dd',dollars(value),totals)}
-   el('p','Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
+   el('p',result.atCost ? 'This quote includes printing, delivery, and a payment processing allowance. Stripe confirms the final tax and total before you pay.' : 'Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
    const checkout=el('form',undefined,summary);checkout.method='POST';checkout.action=API+'/repositories/'+encodeURIComponent(id)+'/checkout';const input=el('input',undefined,checkout);input.type='hidden';input.name='quote_id';input.value=result.quoteId;
    el('button','Continue to secure checkout',checkout);checkout.addEventListener('submit',event=>{if(!quote||Date.now()>=quote.expiresAt*1000){event.preventDefault();invalidate();status.textContent='Your quote expired. Get an updated price.'}});
    el('p','Quote valid for 15 minutes. No payment is taken until you confirm in Stripe.',summary);summary.hidden=false;status.textContent='Your quote is ready.';

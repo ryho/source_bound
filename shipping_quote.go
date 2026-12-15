@@ -26,6 +26,7 @@ type printQuote struct {
 	optionLabel            string
 	services               []shippingService
 	sessionExpires         int64
+	atCost                 bool
 }
 
 type shippingService struct {

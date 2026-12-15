@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -19,7 +20,18 @@ func repositoryHistoryURL(slug string) string {
 	return "/prints/" + slug
 }
 
+func snapshotHistoryURL(source string) string {
+	if isZipSource(source) {
+		return "/repository.html?" + url.Values{"url": {source}}.Encode()
+	}
+	return repositoryHistoryURL(source)
+}
+
 func repositoryHistoryRedirectHTTP(w http.ResponseWriter, r *http.Request) {
+	if archive, ok := zipSource(r.URL.Query().Get("url")); ok {
+		http.Redirect(w, r, "/repository.html?"+url.Values{"url": {archive}}.Encode(), http.StatusSeeOther)
+		return
+	}
 	slug, err := githubRepositorySlug(r.URL.Query().Get("url"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -41,10 +53,10 @@ func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, erro
 	data := struct {
 		Repository, RepositoryURL string
 		Prints                    []historyPrint
-	}{Repository: slug, RepositoryURL: "https://github.com/" + slug}
+	}{Repository: slug, RepositoryURL: repositorySourceURL(slug)}
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
-		if !strings.EqualFold(r.Repository, slug) {
+		if _, archive := zipSource(slug); (archive && r.Repository != slug) || (!archive && !strings.EqualFold(r.Repository, slug)) {
 			continue
 		}
 		label := jobFromRecord(r).licenseMessage(jobs.enforceLicense)
@@ -70,7 +82,7 @@ func (jobs *repositoryJobs) repositoryHistoryHTTP(w http.ResponseWriter, r *http
 	}
 }
 func (jobs *repositoryJobs) repositoryHistoryDataHTTP(w http.ResponseWriter, r *http.Request) {
-	slug, err := githubRepositorySlug(r.URL.Query().Get("repository"))
+	slug, err := repositorySource(r.URL.Query().Get("repository"))
 	if err != nil {
 		writeAPIError(w, 400, "invalid repository")
 		return

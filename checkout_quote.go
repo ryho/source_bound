@@ -35,6 +35,7 @@ func (jobs *repositoryJobs) purchaseQuote(ctx context.Context, job repositoryJob
 	if err != nil {
 		return printQuote{}, err
 	}
+	quote.atCost = record.AtCost
 	if err := pricePrintQuote(&quote, copies, len(volumes), jobs.checkout.marginCents, jobs.checkout.reserveBPS); err != nil {
 		return printQuote{}, err
 	}
@@ -108,7 +109,7 @@ func (jobs *repositoryJobs) quoteCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		return
 	}
 	order := storedRecord{ID: rand.Text(), Kind: "order", Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(),
-		Volumes: volumes, Copies: copies, UnitAmounts: quote.unitAmounts, PrintOption: option.Label, Package: option.Package,
+		Volumes: volumes, Copies: copies, AtCost: quote.atCost, UnitAmounts: quote.unitAmounts, PrintOption: option.Label, Package: option.Package,
 		Amount: quote.booksAmount(), Shipping: quote.shipping, Cost: quote.vendorCost, Destination: quote.destination,
 		ShippingLevel: quote.shippingLevel, ShippingName: quote.shippingName, Tax: tax, Total: quote.booksAmount() + quote.shipping + tax, QuoteExpires: time.Now().Add(15 * time.Minute).Unix(), LuluStatus: "awaiting_payment"}
 	if order.Total > 99999999 {
@@ -131,7 +132,7 @@ func (jobs *repositoryJobs) quoteCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		lines = append(lines, line{n, quote.linePages[i], copies, quote.unitAmounts[i], quote.unitAmounts[i] * int64(copies)})
 	}
 	writeFrontendJSON(w, map[string]any{"quoteId": order.ID, "expiresAt": order.QuoteExpires, "lines": lines, "printOption": option.Label,
-		"booksCents": order.Amount, "shippingCents": order.Shipping, "taxCents": tax, "totalCents": order.Total, "shippingLevel": quote.shippingLevel, "shippingOptions": quote.services, "sandbox": true})
+		"booksCents": order.Amount, "shippingCents": order.Shipping, "taxCents": tax, "totalCents": order.Total, "shippingLevel": quote.shippingLevel, "shippingOptions": quote.services, "sandbox": true, "atCost": quote.atCost})
 }
 
 func (jobs *repositoryJobs) checkoutSavedQuote(w http.ResponseWriter, r *http.Request, job repositoryJob, id string) {
@@ -140,7 +141,7 @@ func (jobs *repositoryJobs) checkoutSavedQuote(w http.ResponseWriter, r *http.Re
 		writeJobError(w, err)
 		return
 	}
-	if order.Snapshot != job.id || order.QuoteExpires == 0 || order.QuoteExpires < time.Now().Unix() || order.Paid > 0 || !supportedPrintPackage(order.Package) || len(order.UnitAmounts) != len(order.Volumes) {
+	if order.Snapshot != job.id || (order.Session == "" && order.AtCost != job.atCost) || order.QuoteExpires == 0 || order.QuoteExpires < time.Now().Unix() || order.Paid > 0 || !supportedPrintPackage(order.Package) || len(order.UnitAmounts) != len(order.Volumes) {
 		writeAPIError(w, 409, "This quote has expired or is unavailable. Please get an updated price.")
 		return
 	}

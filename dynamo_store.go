@@ -37,7 +37,9 @@ type storedRecord struct {
 	Pages, PrintPages                                       []int
 	Prefix                                                  string
 	License                                                 licenseAssessment
-	Reviewed                                                bool
+	Reviewed, AtCost, ReviewAtCostOnly                      bool
+	ReviewBasis                                             string
+	ReviewedAt                                              int64
 	Volumes                                                 []int
 	Amount, Shipping, Tax, Total, Cost                      int64
 	Destination, Session, LuluStatus, Package, VendorStatus string
@@ -48,6 +50,7 @@ type storedRecord struct {
 	PrintOption, CheckoutURL                                string
 	QuoteExpires, SessionExpires                            int64
 	Paid, LuluID, RefreshAt, ClaimUntil                     int64
+	LuluPaidCents                                           int64
 	Address                                                 luluAddress
 	Version                                                 int64 `json:"-"`
 }
