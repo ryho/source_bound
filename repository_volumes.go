@@ -21,11 +21,7 @@ type volumeLayout struct {
 }
 
 func planVolumesWithNotices(pages []sourcePage, contents []bookEntry, notices repositoryNoticeIndex, repeat bool) []volumeLayout {
-	single := notices.volume()
-	for _, entry := range contents {
-		single.addFile(entry.path, nil)
-	}
-	limit := maxPaperbackPages - single.pages()
+	limit := maxPaperbackPages - len(notices.appendix(contents, pages))
 	if len(pages)+bookFrontPagesForRows(bookContentsRowCount(contents)) <= limit {
 		return []volumeLayout{{pages: pages, contents: contents}}
 	}
@@ -125,15 +121,15 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 				return nil, err
 			}
 		}
-		appendix := notices.appendix(layout.contents)
+		appendix := notices.appendix(layout.contents, layout.pages)
 		pageCount := len(layout.pages) + bookFrontPagesForRows(bookContentsRowCount(layout.contents)) + len(appendix)
-		padding := 0
-		if len(layouts) > 1 {
-			padding = max(0, minPaperbackPages-pageCount)
-		}
-		volume := repositoryVolume{printPages: (max(minPaperbackPages, pageCount+padding) + 3) / 4 * 4}
+		// Keep only padding needed to meet Lulu's minimum interior length in
+		// the PDF. Lulu adds any final pages needed to reach a multiple of four
+		// during print processing, so those pages need not appear in downloads.
+		renderPadding := max(0, minPaperbackPages-pageCount)
+		volume := repositoryVolume{printPages: (max(minPaperbackPages, pageCount+renderPadding) + 3) / 4 * 4}
 		volume.printInterior, err = renderPages(layout.pages, layout.contents, &volumeEdition, i+1, len(layouts),
-			volume.printPages-pageCount, paperbackBleed, appendix)
+			renderPadding, paperbackBleed, appendix)
 		if err != nil {
 			return nil, err
 		}

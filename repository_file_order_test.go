@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestReadmeFollowsNoticesInPDF(t *testing.T) {
+func TestLicenseNoticesThenReadmeInPDF(t *testing.T) {
 	tool, err := exec.LookPath("pdftotext")
 	if err != nil {
 		t.Skip("pdftotext is not installed")
@@ -33,7 +33,8 @@ func TestReadmeFollowsNoticesInPDF(t *testing.T) {
 		}
 		body := string(text)
 		license, readme, source := strings.Index(body, "LICENSE_FRONT_TOKEN"), strings.Index(body, "README_BODY_TOKEN"), strings.Index(body, "LICENSE_SOURCE_TOKEN")
-		if license < 0 || readme <= license || source <= readme {
+		code := strings.Index(body, "CODE_BODY_TOKEN")
+		if source < 0 || license <= source || readme <= license || code <= readme {
 			t.Fatalf("%s PDF order incorrect: license=%d README=%d next source=%d", name, license, readme, source)
 		}
 	}

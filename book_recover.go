@@ -13,7 +13,7 @@ const (
 	bookCellPixels = 22
 	bookColumns    = 96
 	bookRowHeight  = 11
-	bookRows       = 56
+	bookRows       = 59
 	bookHeaderTop  = 76
 	bookBodyTop    = 96
 )

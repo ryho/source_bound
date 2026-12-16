@@ -45,6 +45,7 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /admin/licenses/{id}", jobs.orderAdmin(jobs.approveLicenseHTTP))
 		mux.HandleFunc("POST /admin/licenses/{id}/delete", jobs.orderAdmin(jobs.deleteSnapshotHTTP))
 		mux.HandleFunc("POST /admin/licenses/{id}/pricing", jobs.orderAdmin(jobs.savePrintPricingHTTP))
+		mux.HandleFunc("POST /admin/licenses/{id}/rebuild", jobs.orderAdmin(jobs.rebuildSnapshotHTTP))
 		mux.HandleFunc("GET /admin/licenses/{id}/print-files/{number}/{file}", jobs.orderAdmin(jobs.servePrintFile))
 		mux.HandleFunc("GET /admin/orders", jobs.orderAdmin(jobs.orderAdminHTTP))
 		mux.HandleFunc("POST /admin/orders/{id}/reconcile", jobs.orderAdmin(jobs.reconcileOrderHTTP))

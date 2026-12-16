@@ -40,6 +40,23 @@ func readmeFirst(files []sourceFile) []sourceFile {
 	return promoteSourceFile(files, readmeIndex(files, false))
 }
 
+func bookFileOrder(files []sourceFile) []sourceFile {
+	files = readmeFirst(files)
+	return promoteSourceFile(files, rootLicenseIndex(files))
+}
+
+func rootLicenseIndex(files []sourceFile) int {
+	for i, file := range files {
+		if path.Dir(file.name) != "." {
+			continue
+		}
+		if license, _ := legalFile(file.name); license {
+			return i
+		}
+	}
+	return -1
+}
+
 func promoteSourceFile(files []sourceFile, first int) []sourceFile {
 	if first <= 0 {
 		return files

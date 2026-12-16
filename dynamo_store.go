@@ -40,6 +40,7 @@ type storedRecord struct {
 	Omitted                                                 []string
 	PrintPages                                              []int
 	Prefix                                                  string
+	RebuildBackup                                           string
 	License                                                 licenseAssessment
 	Reviewed, AtCost, ReviewAtCostOnly                      bool
 	ReviewBasis                                             string

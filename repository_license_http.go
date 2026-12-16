@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 
 	"errors"
 	"fmt"
@@ -139,13 +140,53 @@ func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Req
 		source = "https://github.com/" + job.repository + "/tree/" + job.commitSHA
 	}
 	renderLicensePage(w, "license-review", struct {
-		Repository, Snapshot, SourceURL, ReviewURL, License, Message string
-		Evidence, Files                                              []string
-		LicenseFiles                                                 []licenseReviewFile
-		CanApprove, Archive, AtCost, ReviewAtCostOnly, Deleting      bool
-		ReviewBasis, ApprovalToken, PricingToken, DeleteToken        string
-	}{job.repository, snapshotPageURL(job.id), source, reviewURL, job.license.ID, job.licenseMessage(true),
-		job.license.Evidence, files, jobs.licenseReviewFiles(r.Context(), job), !job.canDistribute(true) && job.printFileCount > 0, archive, job.atCost, job.reviewAtCostOnly, job.status == snapshotDeleting, job.reviewBasis, jobs.adminReviewToken(reviewURL), jobs.adminReviewToken(reviewURL + "/pricing"), jobs.adminReviewToken(reviewURL + "/delete")})
+		Repository, Snapshot, SourceURL, ReviewURL, License, Message, SHA   string
+		Evidence, Files                                                     []string
+		LicenseFiles                                                        []licenseReviewFile
+		CanApprove, CanRebuild, Archive, AtCost, ReviewAtCostOnly, Deleting bool
+		ReviewBasis, ApprovalToken, PricingToken, DeleteToken, RebuildToken string
+	}{job.repository, snapshotPageURL(job.id), source, reviewURL, job.license.ID, job.licenseMessage(true), job.commitSHA,
+		job.license.Evidence, files, jobs.licenseReviewFiles(r.Context(), job), !job.canDistribute(true) && job.printFileCount > 0, job.status == "ready", archive, job.atCost, job.reviewAtCostOnly, job.status == snapshotDeleting, job.reviewBasis, jobs.adminReviewToken(reviewURL), jobs.adminReviewToken(reviewURL + "/pricing"), jobs.adminReviewToken(reviewURL + "/delete"), jobs.adminReviewToken(reviewURL + "/rebuild")})
+}
+
+func (jobs *repositoryJobs) rebuildSnapshotHTTP(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	reviewURL := "/admin/licenses/" + id
+	if !jobs.parseAdminReviewForm(w, r, reviewURL+"/rebuild") {
+		return
+	}
+	if r.PostForm.Get("confirm_rebuild") != "yes" {
+		http.Error(w, "Confirm that the site is not in use before rebuilding PDFs.", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if _, ok, err := jobs.store.snapshotOrders(ctx, id); err != nil {
+		writeJobError(w, err)
+		return
+	} else if ok {
+		http.Error(w, "This snapshot has a checkout or order and cannot be rebuilt in place.", http.StatusConflict)
+		return
+	}
+	err := jobs.store.update(ctx, "snapshot", id, func(snapshot *storedRecord) error {
+		if snapshot.Status != "ready" || snapshot.RebuildBackup != "" {
+			return errConflict
+		}
+		backup, err := json.Marshal(snapshot.Message)
+		if err != nil {
+			return err
+		}
+		snapshot.RebuildBackup = string(backup)
+		snapshot.Status = "queued"
+		snapshot.Message = "PDFs are rebuilding. Downloads and featured display may be temporarily unavailable."
+		snapshot.Lease = 0
+		return nil
+	})
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	http.Redirect(w, r, snapshotPageURL(id), http.StatusSeeOther)
 }
 
 // The token binds an authenticated review form to its action. It works

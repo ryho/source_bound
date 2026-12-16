@@ -75,7 +75,7 @@ func renderFiles(files []sourceFile, edition *repositoryEdition) ([]byte, error)
 func paginateFiles(files []sourceFile) ([]sourcePage, []bookEntry, error) {
 	var pages []sourcePage
 	var contents []bookEntry
-	files = readmeFirst(files)
+	files = bookFileOrder(files)
 	for _, file := range files {
 		filePages, ok := paginate(file.data, maxRepositoryPages-len(pages), bookRows, bookColumns)
 		if !ok {
@@ -136,37 +136,49 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 	if err != nil {
 		return nil, err
 	}
-	for i, rows := range appendix {
-		pdf.AddPage()
-		title := "License and notices"
-		if i > 0 {
-			title += " (continued)"
-		}
-		if err := label(bookGridLeft, 66, 22, title); err != nil {
-			return nil, err
-		}
-		if err := label(510, 745, 9, fmt.Sprintf("%d / %d", bookFrontPagesForRows(bookContentsRowCount(contents))+i+1, frontPages+len(pages)+padding)); err != nil {
-			return nil, err
-		}
-		if err := pdf.SetFont("Listing", "", 9); err != nil {
-			return nil, err
-		}
-		for j, row := range rows {
-			if row != "" {
-				pdf.SetXY(bookGridLeft+bleed, 104+float64(j)*13+bleed)
-				if err := pdf.Text(row); err != nil {
+	totalPages := frontPages + len(pages) + len(appendix) + padding
+	split := noticesAfter(contents)
+	for i := 0; i <= len(pages); i++ {
+		if i == split {
+			for i, rows := range appendix {
+				pdf.AddPage()
+				title := "License and notices"
+				if i > 0 {
+					title += " (continued)"
+				}
+				if err := label(bookGridLeft, 66, 22, title); err != nil {
 					return nil, err
+				}
+				if err := label(510, 745, 9, fmt.Sprintf("%d / %d", frontPages+split+i+1, totalPages)); err != nil {
+					return nil, err
+				}
+				if err := pdf.SetFont("Listing", "", 9); err != nil {
+					return nil, err
+				}
+				for j, row := range rows {
+					if row != "" {
+						pdf.SetXY(bookGridLeft+bleed, 104+float64(j)*13+bleed)
+						if err := pdf.Text(row); err != nil {
+							return nil, err
+						}
+					}
 				}
 			}
 		}
-	}
+		if i == len(pages) {
+			break
+		}
+		page := pages[i]
 
-	for i, page := range pages {
 		pdf.AddPage()
 		pdf.SetXY(bookGridLeft+bleed, 36+bleed)
 		pdf.SetAnchor(bookAnchor(i))
 		comment := commentForFile(page.title)
-		pageNumber := fmt.Sprintf("%d / %d", frontPages+i+1, frontPages+len(pages)+padding)
+		number := frontPages + i + 1
+		if i >= split {
+			number += len(appendix)
+		}
+		pageNumber := fmt.Sprintf("%d / %d", number, totalPages)
 		if comment.close != "" {
 			pageNumber += " " + comment.close
 		}

@@ -1,6 +1,6 @@
 package main
 
-const bookContentsRows = 48
+const bookContentsRows = 56
 const bookContentsTop = 122
 const bookContentsHeader = "SB3 CONTENTS"
 

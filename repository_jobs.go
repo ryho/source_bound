@@ -145,7 +145,7 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 		edition.repeatReadme = license.Status == licenseMissing
 		notices := repositoryNotices(files, selected)
 		volumes, err = renderRepositoryVolumes(work, selected, &edition, notices)
-		license.NoticesIncluded = len(notices.root) > 0 && err == nil
+		license.NoticesIncluded = notices.hasContent() && err == nil
 	}
 	prefix := ""
 	if err == nil && jobs.artifacts != nil {
@@ -202,6 +202,17 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 		if r.Status != "running" || r.Attempt != c.attempt {
 			return errConflict
 		}
+		if status != "ready" && r.RebuildBackup != "" {
+			var previousMessage string
+			if err := json.Unmarshal([]byte(r.RebuildBackup), &previousMessage); err != nil {
+				return err
+			}
+			r.Status = "ready"
+			r.Message = previousMessage
+			r.Lease = 0
+			r.RebuildBackup = ""
+			return nil
+		}
 		r.Status = status
 		r.Message = message
 		r.SourceFiles = count
@@ -217,12 +228,13 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 		r.ReviewedAt = 0
 		r.Finished = time.Now().Unix()
 		r.Lease = 0
+		r.RebuildBackup = ""
 		r.PrintPages = nil
 		if err := json.Unmarshal([]byte(omissions), &r.Omitted); err != nil {
 			return err
 		}
 		for _, prior := range history {
-			if prior.ID == r.ID || prior.Status != "ready" || !prior.Reviewed ||
+			if (prior.Status != "ready" && !(prior.ID == r.ID && prior.Status == "running" && prior.RebuildBackup != "")) || !prior.Reviewed ||
 				prior.ReviewBasis == "" || !jobFromRecord(prior).canDistribute(true) ||
 				prior.ReviewedAt <= r.ReviewedAt || prior.SHA != r.SHA ||
 				prior.SourceFiles != r.SourceFiles || prior.Options.Mode != r.Options.Mode ||
