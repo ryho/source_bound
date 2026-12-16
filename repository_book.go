@@ -153,6 +153,24 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 			return 0, err
 		}
 	}
+	if art := edition.artwork; art != nil {
+		artLines := []bookLine{
+			{bookLeft, 687, 10, "COVER ARTWORK"},
+			{bookLeft, 704, 11, art.Title},
+			{bookLeft, 721, 10, art.Artist + ", " + art.Date},
+			{bookLeft, 738, 9, "National Gallery of Art · Index of American Design · Public domain · " + art.Accession + " · NGA " + art.ID},
+		}
+		for _, line := range artLines {
+			text, err := fit(line.text, line.size, bookRight-bookLeft)
+			if err != nil {
+				return 0, err
+			}
+			if err := label(line.x, line.y, line.size, text); err != nil {
+				return 0, err
+			}
+		}
+		pdf.AddExternalLink(art.sourceURL(), bookLeft+bleed, 677+bleed, bookRight-bookLeft, 68)
+	}
 	pdf.AddExternalLink(repositoryURL, bookLeft+bleed, 169+bleed, bookRight-bookLeft, 18)
 	pdf.AddExternalLink(commitURL, bookLeft+bleed, 283+bleed, bookRight-bookLeft, 16)
 	pdf.AddExternalLink("https://usesourcebound.com", bookLeft+bleed, 436+bleed, bookRight-bookLeft, 18)
