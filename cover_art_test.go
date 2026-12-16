@@ -111,7 +111,7 @@ func TestCoverArtworkInAllVolumePDFs(t *testing.T) {
 	art.width, art.height = config.Width, config.Height
 	calls := 0
 	edition := repositoryEdition{repository: "ytdl-org/youtube-dl", branch: "master", sha: strings.Repeat("a", 40), committed: time.Date(2026, 12, 13, 20, 32, 0, 0, time.UTC), loadArtwork: func(context.Context) (*coverArtwork, error) { calls++; return &art, nil }}
-	volumes, err := renderRepositoryVolumes(context.Background(), []sourceFile{{"README.md", []byte("# Example source\n")}}, &edition, [][]string{{"Example license notice"}})
+	volumes, err := renderRepositoryVolumes(context.Background(), []sourceFile{{"README.md", []byte("# Example source\n")}}, &edition, repositoryNoticeIndex{root: []string{"Example license notice"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestCoverArtworkInAllVolumePDFs(t *testing.T) {
 	}
 	failed := errors.New("artwork unavailable")
 	edition.loadArtwork = func(context.Context) (*coverArtwork, error) { return nil, failed }
-	if _, err := renderRepositoryVolumes(context.Background(), []sourceFile{{"README.md", []byte("example")}}, &edition, nil); !errors.Is(err, failed) {
+	if _, err := renderRepositoryVolumes(context.Background(), []sourceFile{{"README.md", []byte("example")}}, &edition, repositoryNoticeIndex{}); !errors.Is(err, failed) {
 		t.Fatalf("artwork failure lost: %v", err)
 	}
 }

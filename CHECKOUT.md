@@ -31,10 +31,11 @@ after payment.
 Configure `SOURCEBOUND_PRINT_MARGIN_CENTS` and `SOURCEBOUND_PAYMENT_RESERVE_BPS`
 locally; on AWS use SAM parameters `PrintMarginCents` and `PaymentReserveBPS`.
 Review these settings against actual vendor costs and payment fees before live
-payments. The integration currently only accepts Stripe test keys and uses
-Lulu sandbox.
+payments. Local development and the sandbox stack use Stripe test keys and
+Lulu sandbox. The separate [live stack](deploy/aws/LIVE.md) uses live Stripe
+keys and Lulu production credentials.
 
-Quotes last 15 minutes. The backend saves selected volumes, SKU, quantity,
+Quotes last 15 minutes. A quote that never starts checkout becomes eligible for DynamoDB cleanup 24 hours after it expires. Starting checkout removes that cleanup deadline. The backend saves selected volumes, SKU, quantity,
 unit prices, delivery level, cost, and a hash of the quoted destination on the
 order. The review page submits only its unguessable quote ID. Checkout ignores
 client-supplied amounts/options, rechecks the snapshot's license permission,

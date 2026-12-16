@@ -20,6 +20,8 @@ import (
 var errNotFound = errors.New("record not found")
 var errConflict = errors.New("record changed concurrently")
 
+const unusedQuoteRetention = 24 * time.Hour
+
 type optionalTimestamp struct {
 	Int64 int64
 	Valid bool
@@ -47,6 +49,11 @@ type storedRecord struct {
 	Destination, Session, LuluStatus, Package, VendorStatus string
 	ShippingLevel                                           string
 	ShippingName                                            string
+	ShippingChoices                                         []quotedShipping
+	ReviewReason                                            string
+	FailureNotifiedAt                                       int64
+	ReviewNotifiedAt                                        int64
+	ReviewClaimUntil                                        int64
 	Copies                                                  int
 	UnitAmounts                                             []int64
 	PrintOption, CheckoutURL                                string
@@ -173,6 +180,10 @@ func (s *dynamoStore) putRecord(ctx context.Context, r *storedRecord, snapshot *
 	item["created"] = &types.AttributeValueMemberN{Value: fmt.Sprint(r.Created)}
 	item["data"] = &types.AttributeValueMemberS{Value: string(data)}
 	item["version"] = &types.AttributeValueMemberN{Value: fmt.Sprint(r.Version + 1)}
+	if r.Kind == "order" && r.QuoteExpires > 0 && r.SessionExpires == 0 && r.Session == "" && r.Paid == 0 {
+		expiration := time.Unix(r.QuoteExpires, 0).Add(unusedQuoteRetention).Unix()
+		item["expires_at"] = &types.AttributeValueMemberN{Value: fmt.Sprint(expiration)}
+	}
 	if r.Kind == "snapshot" {
 		item["repoKey"] = &types.AttributeValueMemberS{Value: strings.ToLower(r.Repository)}
 	}
@@ -200,7 +211,7 @@ func (s *dynamoStore) putRecord(ctx context.Context, r *storedRecord, snapshot *
 		var canceled *types.TransactionCanceledException
 		if errors.As(err, &canceled) {
 			for _, reason := range canceled.CancellationReasons {
-				if aws.ToString(reason.Code) == "ConditionalCheckFailed" {
+				if code := aws.ToString(reason.Code); code == "ConditionalCheckFailed" || code == "TransactionConflict" {
 					return errConflict
 				}
 			}

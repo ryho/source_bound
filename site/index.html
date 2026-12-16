@@ -1,6 +1,11 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon-167x167.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png">
+  <link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Source Bound</title>
@@ -49,10 +54,12 @@
     <p>I started Source Bound in 2020, when GitHub had taken down youtube-dl, a project to download video from YouTube, after a complaint from the recording industry. It eventually restored the project, but while it was gone, I kept coming back to the idea behind the PGP book. What would it take to make a copy of a project that I could keep on a shelf and turn back into source files later? <a href="https://github.blog/news-insights/policy-news-and-insights/standing-up-for-developers-youtube-dl-is-back/">GitHub on youtube-dl</a></p>
     <p>This year's discussions around control of AI gave me a reason to finish Source Bound. The proposed TRACE Act brought me back to the question that got me started. Under the bill, platforms would have to collect identifying information before letting people download “certain artificial intelligence models, agents, and tools”. I suspect this is just the beginning of a bigger conversation about how much control we’ll have over the AI we use, and how much will rest with a handful of companies and institutions. <a href="https://www.govinfo.gov/content/pkg/BILLS-119hr11301ih/html/BILLS-119hr11301ih.htm">TRACE Act proposal</a></p>
     <p>Source Bound is what came out of that first attempt in 2020. Give it a snapshot of a software project and it turns it into a book you can read offline, write in, and scan when you want to work with that version of the code again.</p>
+    <p>For more details, see the <a href="faq.html">full FAQ</a>.</p>
   </section>
 
   <form id="lookup">
-    <label for="repository">GitHub repository or ZIP URL</label>
+    <h2>Ready to Print?</h2>
+    <label for="repository">Start by looking up your code by GitHub or ZIP link.</label>
     <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
     <button>Look up repository</button>
     <p id="status" class="muted" role="status"></p>

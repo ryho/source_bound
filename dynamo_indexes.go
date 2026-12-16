@@ -17,6 +17,9 @@ func recordWork(r storedRecord) string {
 		if r.Status == "running" {
 			return "running"
 		}
+		if r.Status == "failed" && r.FailureNotifiedAt == 0 {
+			return "render-failed"
+		}
 	}
 	if r.Kind == "order" && r.Paid > 0 {
 		switch r.LuluStatus {
@@ -26,6 +29,10 @@ func recordWork(r storedRecord) string {
 			}
 		case "submitting":
 			return "submitting"
+		case "needs_review":
+			if r.ReviewNotifiedAt == 0 {
+				return "review"
+			}
 		case "submitted":
 			if r.VendorStatus != "SHIPPED" && r.VendorStatus != "CANCELED" && r.VendorStatus != "REJECTED" {
 				return "poll"

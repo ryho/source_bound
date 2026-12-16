@@ -118,55 +118,45 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	if err != nil {
 		return 0, err
 	}
+	rule(378)
+	rule(499)
 	if err := writeLines(
 		bookLine{bookLeft, 103, 34, "About this edition"},
-		bookLine{bookLeft, 169, 10, sourceLabel},
-		bookLine{bookLeft, 191, 13, repository},
-		bookLine{bookLeft, 228, 10, branchLabel},
-		bookLine{bookLeft, 250, 13, branch},
-		bookLine{bookLeft, 287, 10, shaLabel},
-		bookLine{bookLeft, 309, 10, edition.sha},
-		bookLine{bookLeft, 346, 10, dateLabel},
-		bookLine{bookLeft, 368, 13, humanTimestamp(edition.committed)},
-		bookLine{bookLeft, 448, 16, "Recovering the source"},
-		bookLine{bookLeft, 474, 11, "Scan calibration page 3, the contents, and the source pages at 300 DPI in grayscale."},
-		bookLine{bookLeft, 492, 11, "Put the calibration scan first, followed by the contents scans in printed order."},
-		bookLine{bookLeft, 510, 11, "Use recover-book --zip to recover files and verify their checksums."},
-		bookLine{bookLeft, 552, 11, fmt.Sprintf("%d text files across %d source pages", len(contents), len(sourcePages))},
+		bookLine{bookLeft, 163, 10, sourceLabel},
+		bookLine{bookLeft, 184, 13, repository},
+		bookLine{bookLeft, 220, 10, branchLabel},
+		bookLine{bookLeft, 241, 13, branch},
+		bookLine{bookLeft, 277, 10, shaLabel},
+		bookLine{bookLeft, 298, 11, edition.sha},
+		bookLine{bookLeft, 334, 10, dateLabel},
+		bookLine{bookLeft, 355, 13, humanTimestamp(edition.committed)},
+		bookLine{bookLeft, 403, 17, "Made with Source Bound"},
+		bookLine{bookLeft, 430, 12, "Created by Ryan Hollis"},
+		bookLine{bookLeft, 451, 11, "usesourcebound.com"},
+		bookLine{bookLeft, 472, 11, "github.com/ryho/source_bound"},
+		bookLine{bookLeft, 522, 17, "Recovering the source"},
+		bookLine{bookLeft, 550, 11, "Scan calibration page 3, contents, and source pages at 300 DPI in grayscale."},
+		bookLine{bookLeft, 569, 11, "Put the calibration scan first, then contents pages in printed order."},
+		bookLine{bookLeft, 588, 11, "Use recover-book --zip to restore files and verify their checksums."},
+		bookLine{bookLeft, 629, 11, fmt.Sprintf("%d text files · %d source pages", len(contents), len(sourcePages))},
 		bookLine{bookRight - 12, 745, 10, "2"},
 	); err != nil {
 		return 0, err
 	}
 	if volumes > 1 {
-		if err := label(bookLeft, 528, 11, "If a file spans volumes, scan its pages from every volume together."); err != nil {
+		if err := label(bookLeft, 608, 11, "For files spanning volumes, scan their pages from every volume."); err != nil {
 			return 0, err
 		}
 	}
 	if noticesPages > 0 {
-		if err := label(bookLeft, 580, 11, "License and notice texts appear after this contents section."); err != nil {
+		if err := label(bookLeft, 649, 10, "License and notice texts follow the contents section."); err != nil {
 			return 0, err
 		}
 	}
-	if art := edition.artwork; art != nil {
-		for _, line := range []bookLine{
-			{bookLeft, 613, 10, "COVER ARTWORK"},
-			{bookLeft, 634, 11, art.Title},
-			{bookLeft, 653, 10, art.Artist + ", " + art.Date},
-			{bookLeft, 672, 10, "National Gallery of Art, Index of American Design"},
-			{bookLeft, 691, 9, "Public domain / " + art.Accession + " / NGA " + art.ID},
-		} {
-			text, err := fit(line.text, line.size, bookRight-bookLeft)
-			if err != nil {
-				return 0, err
-			}
-			if err := label(line.x, line.y, line.size, text); err != nil {
-				return 0, err
-			}
-		}
-		pdf.AddExternalLink(art.sourceURL(), bookLeft+bleed, 620+bleed, bookRight-bookLeft, 84)
-	}
-	pdf.AddExternalLink(repositoryURL, bookLeft+bleed, 176+bleed, bookRight-bookLeft, 18)
-	pdf.AddExternalLink(commitURL, bookLeft+bleed, 296+bleed, bookRight-bookLeft, 16)
+	pdf.AddExternalLink(repositoryURL, bookLeft+bleed, 169+bleed, bookRight-bookLeft, 18)
+	pdf.AddExternalLink(commitURL, bookLeft+bleed, 283+bleed, bookRight-bookLeft, 16)
+	pdf.AddExternalLink("https://usesourcebound.com", bookLeft+bleed, 436+bleed, bookRight-bookLeft, 18)
+	pdf.AddExternalLink("https://github.com/ryho/source_bound", bookLeft+bleed, 457+bleed, bookRight-bookLeft, 18)
 
 	pdf.AddPage()
 	if err := label(bookGridLeft, 66, 22, "Scan calibration"); err != nil {

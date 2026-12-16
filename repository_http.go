@@ -24,6 +24,7 @@ func snapshotPageURL(id string) string {
 }
 
 func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/contact", jobs.contactHTTP)
 	mux.HandleFunc("GET /v1/repositories/lookup", jobs.lookupHTTP)
 	mux.HandleFunc("GET /v1/repositories/about", jobs.repositoryAboutHTTP)
 	mux.HandleFunc("GET /v1/prints", jobs.repositoryHistoryDataHTTP)
@@ -35,7 +36,7 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repositories/{id}/print-files/{number}/{file}", jobs.downloadPrintFileHTTP)
 	if jobs.adminPassword != "" {
 		mux.HandleFunc("GET /admin/{$}", jobs.orderAdmin(func(w http.ResponseWriter, r *http.Request) {
-			writeOrdersPage(w, "admin-home", nil)
+			writeOrdersPage(w, "admin-home", struct{ ServiceSHA string }{currentServiceSHA()})
 		}))
 		mux.HandleFunc("GET "+featuredAdminPath, jobs.orderAdmin(jobs.featuredAdminHTTP))
 		mux.HandleFunc("POST "+featuredAdminPath, jobs.orderAdmin(jobs.updateFeaturedHTTP))
@@ -179,7 +180,7 @@ func (jobs *repositoryJobs) submitHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	retryAfter, err := jobs.store.reserveRender(r.Context(), renderSource(r.RemoteAddr), time.Now())
+	retryAfter, err := jobs.store.reserveRender(r.Context(), rateLimitSource(r.RemoteAddr), time.Now())
 	if err != nil {
 		writeJobError(w, err)
 		return

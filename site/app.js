@@ -12,7 +12,19 @@ function commitBadge(sha,parent,iconOnly=false){
  for(let y=0;y<5;y++)for(let x=0;x<3;x++)if(parseInt(hash[y*3+x],16)%2===0){for(const column of x===2?[x]:[x,4-x]){const pixel=document.createElementNS(ns,'rect');pixel.setAttribute('x',column+1);pixel.setAttribute('y',y+1);pixel.setAttribute('width','1');pixel.setAttribute('height','1');pixel.setAttribute('fill',`hsl(${hue} 55% 35%)`);svg.append(pixel)}}
  if(iconOnly)badge.setAttribute('aria-label',hash);else el('code',shortSHA(hash),badge);
 }
-async function json(path,options){const response=await fetch(API+path,options);const data=await response.json().catch(()=>null);if(!response.ok||!data)throw new Error(data?.message||`Request failed (${response.status})`);return data}
+async function json(path,options){
+ const response=await fetch(API+path,options);
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||!data){
+  const retryAfter=Number(response.headers.get('Retry-After'));
+  if(response.status===429&&path==='/v1/repositories'&&Number.isFinite(retryAfter)&&retryAfter>0){
+   const retryTime=new Date(Date.now()+retryAfter*1000).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+   throw new Error(`PDF generation limit reached. Try again at ${retryTime}.`);
+  }
+  throw new Error(data?.message||`Request failed (${response.status})`);
+ }
+ return data;
+}
 function showRepositoryDescription(url){
  if(new URL(url).pathname.toLowerCase().endsWith('.zip'))return;
  const description=el('p');
@@ -30,40 +42,43 @@ async function repository(){
  showRepositoryDescription(history.RepositoryURL);
  const archive = new URL(history.RepositoryURL).pathname.toLowerCase().endsWith('.zip');
  link(archive ? 'Download source ZIP' : 'View on GitHub',history.RepositoryURL);
- el('h2','Print history');if(!history.Prints?.length)el('p','No PDFs have been generated yet. Create your first edition below.');
- if(history.Prints?.length){
-  const list=el('ul');list.className='print-history';
-  const dateFormat=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
-  for(const run of history.Prints){
-   const item=el('li',undefined,list);
-   if(run.SHA)commitBadge(run.SHA,item,true);
-   const content=el('span',undefined,item);
-   const edition=run.Edition==='full'?'Full Edition':'Source Edition';
-   const status=run.LicenseReviewRequired ? 'License review required' : (run.Status||'').replace(/^./,letter=>letter.toUpperCase());
-   const entry=link(`${edition} · ${status} · `,run.URL.replace(/^\//,''),content);
-   const date=new Date(run.Timestamp);
-   const time=el('time',Number.isNaN(date.getTime())?run.Date:dateFormat.format(date),entry);
-   if(!Number.isNaN(date.getTime()))time.dateTime=date.toISOString();
-   if(run.SHA){el('span',' · ',content);const sha=el('code',shortSHA(run.SHA),content);sha.title=run.SHA.toLowerCase()}
-  }
- }
- el('h2','Generate PDFs');const form=el('form');
+ el('h2','Print an existing book from this repository');
+ const approved=history.Prints?.filter(run=>run.Status==='ready'&&!run.LicenseReviewRequired)||[];
+ if(approved.length){
+  el('p','Choose an approved edition below to order a printed copy. You can print an existing edition without creating another snapshot.');
+  const featured=approved[0];
+  const card=el('section');card.className='featured-existing-print';
+  const edition=featured.Edition==='full'?'Full Repository':'Source Edition';
+  el('h3',edition,card);
+  const linkPrint=link('View this book and print options',featured.URL.replace(/^\//,''),card);linkPrint.className='button-link';
+  const date=new Date(featured.Timestamp);if(!Number.isNaN(date.getTime()))el('p',`Created ${new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(date)}${featured.Volumes?` · ${featured.Volumes} ${featured.Volumes===1?'volume':'volumes'}`:''}`,card);
+  const others=history.Prints.filter(run=>run!==featured);
+  if(others.length){const details=el('details');details.className='other-print-runs';el('summary','See other print runs',details);const list=el('ul',undefined,details);list.className='print-history';for(const run of others){const item=el('li',undefined,list);const runEdition=run.Edition==='full'?'Full Repository':'Source Edition';const status=run.LicenseReviewRequired?'Awaiting license review':(run.Status||'').replace(/^./,c=>c.toUpperCase());const a=link(`${runEdition} · ${status} · ${run.Date}`,run.URL.replace(/^\//,''),item);}}
+ }else if(history.Prints?.length){
+  const readyReview=history.Prints.some(run=>run.Status==='ready'&&run.LicenseReviewRequired);
+  const running=history.Prints.some(run=>run.Status==='queued'||run.Status==='running');
+  const failed=history.Prints.length>0&&history.Prints.every(run=>run.Status==='failed');
+  el('p',readyReview?'Print editions are awaiting license review. They’ll appear here as available books once approved.':running?'Print editions are currently generating. Check back here when they’re ready.':failed?'All previous print runs failed to generate. You can try creating a new edition below.':'No approved print editions are available yet. Check a previous run’s status below.');
+  const details=el('details');el('summary','See print run status',details);const list=el('ul',undefined,details);list.className='print-history';for(const run of history.Prints){const item=el('li',undefined,list);const runEdition=run.Edition==='full'?'Full Repository':'Source Edition';const status=run.LicenseReviewRequired?'Awaiting license review':(run.Status||'').replace(/^./,c=>c.toUpperCase());link(`${runEdition} · ${status} · ${run.Date}`,run.URL.replace(/^\//,''),item);}
+ }else el('p','No print runs exist for this repository yet. Create the first edition below; once it’s ready and approved, you can order it here.');
+ el('details',undefined);const createDetails=app.lastElementChild;createDetails.className='create-new-edition';el('summary','Create a new edition',createDetails);el('p','Choose which files to include, then generate print-ready PDFs. A new edition captures the current repository version as a fresh snapshot.',createDetails);const form=el('form',undefined,createDetails);
  form.innerHTML=`
-  <label>Edition <select name="edition"><option value="source">Source Edition</option><option value="full">Full Repository</option></select></label>
+  <label>Choose what to include <select name="edition"><option value="source">Source Edition — code and essential documentation (recommended)</option><option value="full">Full Repository — all printable text files</option></select></label>
   <details class="edition-help">
    <summary>Which edition should I choose?</summary>
-   <p><strong>Source Edition</strong> focuses on source code and essential documentation. It usually produces fewer pages by omitting tests, vendored dependencies, CI configuration, build output, and supplementary documentation. Use “Customize source edition” below to include or exclude specific files.</p>
+   <p><strong>Source Edition</strong> focuses on source code and essential documentation. It usually produces fewer pages by omitting tests, vendored dependencies, CI configuration, build output, and supplementary documentation. This is a good starting point for most projects.</p>
    <p><strong>Full Repository</strong> includes all printable text files from the snapshot, including tests, documentation, and vendored dependencies. It may produce more volumes.</p>
    <p>Both editions skip binary files and symlinks, and include the license and notices section in every volume.</p>
   </details>
-  <details id="source-overrides"><summary>Customize source edition</summary><label>Always include (one path per line)<textarea name="include"></textarea></label><label>Always exclude (one path per line)<textarea name="exclude"></textarea></label></details>
-  <p data-current-commit>Loading current commit…</p>
-  <button>Generate PDFs</button><p role="status"></p>`;
+  <details id="source-overrides"><summary>Optional: customize files in the Source Edition</summary><p>Most people can leave these settings unchanged. Enter one repository path per line.</p><label>Always include<textarea name="include" placeholder="docs/guide.md"></textarea></label><label>Always exclude<textarea name="exclude" placeholder="src/generated/"></textarea></label></details>
+  <p data-current-commit>Loading the version to capture…</p>
+  <p class="license-note">Some projects need a license review before PDFs can be downloaded or printed. We’ll show the review status after generation.</p>
+  <button>Create print-ready PDFs</button><p role="status" aria-live="polite"></p>`;
  form.querySelector('[name=edition]').addEventListener('change',event=>{form.querySelector('#source-overrides').hidden=event.target.value==='full'});
  const status=form.querySelector('[role=status]');let head;
  const lookup=()=>json('/v1/repositories/lookup?'+new URLSearchParams({url}));const current=form.querySelector('[data-current-commit]');
- if (archive) current.textContent = 'The ZIP will be downloaded and its checksum recorded when the print run starts.';
- else lookup().then(data=>{head=data.currentSha;current.textContent=`Current commit on ${data.branch}: `;commitBadge(data.currentSha,current)}).catch(error=>current.textContent=error.message);
+ if (archive) current.textContent = 'Version to capture: the ZIP archive you provided (its checksum will be recorded).';
+ else lookup().then(data=>{head=data.currentSha;current.textContent=`Version to capture: current commit on ${data.branch} `;commitBadge(data.currentSha,current);const explain=el('small','. This identifies the exact version included in the book.',current)}).catch(error=>current.textContent=error.message);
  form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button');button.disabled=true;status.textContent='Queuing snapshot…';try{const values=new FormData(form);const submission={repositoryUrl:url,edition:values.get('edition'),expectedSha:archive?undefined:head||(await lookup()).currentSha};if(submission.edition==='source'){submission.includePaths=values.get('include').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);submission.excludePaths=values.get('exclude').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}const job=await json('/v1/repositories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(submission)});location.href='snapshot.html?id='+encodeURIComponent(job.id)}catch(error){head=undefined;status.textContent=error.message}finally{button.disabled=false}});
 }
 async function snapshot(){
@@ -74,29 +89,36 @@ async function snapshot(){
  link('Repository page','repository.html?'+new URLSearchParams({url:job.repositoryUrl}));
  const hasDownloads = job.printFileCount > 0;
  const status = {ready:'PDFs ready', failed:'Could not generate PDFs', running:'Generating PDFs…', queued:'Queued'};
- if(job.licenseReviewRequired)el('h2','License review required');
+ if(job.licenseReviewRequired)el('h2','License review needed before downloads');
  else if(job.status !== 'ready' || !hasDownloads)el('h2',status[job.status] || 'Queued');
+ if(job.status==='queued'||job.status==='running')el('p',job.status==='queued'?'Your snapshot is in the queue. This page will update automatically when PDF generation starts.':'We’re formatting the selected files into print-ready volumes. This page will update automatically when they’re ready.');
+ if(job.status==='ready'&&hasDownloads&&!job.licenseReviewRequired){const ready=el('p','Ready to print. This edition is approved for download and ordering.');ready.className='ready-status';}
  if(job.error)el('p',job.error);
- if(job.commitSha)commitBadge(job.commitSha,el('p',new URL(job.repositoryUrl).pathname.toLowerCase().endsWith('.zip')?'Archive SHA-256: ':'Commit: '));
- if(job.licenseId)el('p','License: '+job.licenseId);
+ const editionInfo=el('section');editionInfo.className='edition-info';el('h2','About this edition',editionInfo);
+ if(job.commitSha){const archive=new URL(job.repositoryUrl).pathname.toLowerCase().endsWith('.zip');const version=el('p',undefined,editionInfo);version.className='edition-version';version.append(archive?'Archive checksum ':'Code version ');commitBadge(job.commitSha,version);if(!archive){const match=job.repositoryUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/i);if(match){version.append(' · ');const commitLink=link('View commit on GitHub',`https://github.com/${match[1]}/commit/${job.commitSha}`,version);commitLink.target='_blank';commitLink.rel='noopener noreferrer'}}}
+ if(job.licenseId)el('p','License: '+job.licenseId,editionInfo);
+ if(hasDownloads){const totalPages=(job.printPageCounts||[]).reduce((sum,pages)=>sum+(Number(pages)||0),0);el('p',`${job.printFileCount} ${job.printFileCount===1?'volume':'volumes'} · ${totalPages} pages`,editionInfo).className='book-summary';}
  if(job.licenseReviewRequired){
-  const help=el('p','If you own the project and it has no license, add a file named LICENSE at the project root and generate a new snapshot. Consider the MIT License if you want to allow reuse and redistribution. ');
-  link('GitHub’s guide to adding a license', 'https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-license-to-a-repository',help);
+  el('p',job.licenseMessage||'We need to review the project’s license before its PDFs can be downloaded or printed. This helps confirm the code can be distributed in book form.');
+  if(job.licenseStatus==='missing'){
+   const help=el('p','If you own the project, add a license granting the intended permissions and generate a new snapshot. ');
+   link('GitHub’s guide to adding a license', 'https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-license-to-a-repository',help);
+  }
  }
  if(hasDownloads){
-  el('h2','Download PDFs');
+  const downloads=el('section');downloads.className='pdf-downloads';el('h2','Review the PDFs',downloads);el('p','Open the interior and cover PDFs to check that they look right for printing before you order. Each PDF opens in a new tab.',downloads);
   const list=el('ul');
-  list.className='volume-downloads';
+  list.className='volume-downloads';downloads.append(list);
   for(let number=1;number<=job.printFileCount;number++){
    const pages=job.printPageCounts?.[number-1];
    const row=el('li',`Volume ${number}${pages ? ' · '+pages+' pages' : ''} · `,list);
    const base=`${API}/repositories/${encodeURIComponent(id)}/print-files/${number}`;
-   link('Interior',base+'/interior.pdf',row);
+   const interior=link('View interior PDF',base+'/interior.pdf',row);interior.target='_blank';interior.rel='noopener noreferrer';
    row.append(' · ');
-   link('Cover',base+'/cover.pdf',row);
+   const cover=link('View cover PDF',base+'/cover.pdf',row);cover.target='_blank';cover.rel='noopener noreferrer';
   }
  }
- if(job.checkoutAvailable){el('h2','Order a printed copy');el('p','Choose your volumes, printing options, and delivery service. Review a current price before payment.');link('Choose print options','checkout.html?id='+encodeURIComponent(id)).className='button-link'}
+ if(job.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','After reviewing the PDFs above, choose your volumes, printing options, and delivery service. Review a current price before payment.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}
  if(job.omittedFiles?.length){const details=el('details');el('summary',`${job.omittedFiles.length} omitted files`,details);for(const file of job.omittedFiles)el('p',file,details)}
  if(job.status==='queued'||job.status==='running')setTimeout(()=>snapshot().catch(error=>el('p',error.message)),3000);
 }

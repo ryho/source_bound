@@ -7,15 +7,27 @@ Metadata:
   com.aws.cloudformation.Context:
     ref: [{at: deploy/aws/SERVERLESS.md, has: deployment and concurrency constraints, scope: shared}]
 Parameters:
+  PaymentMode:
+    Type: String
+    AllowedValues: [sandbox, live]
+    Default: sandbox
   WorkerFailureEmail:
     Type: String
     Default: ''
-    Description: Email address for worker failure alerts. Confirm the SNS subscription after deployment.
+    Description: Email address for failed render and worker failure queue alerts. Confirm the SNS subscription after deployment.
+  ContactEmail:
+    Type: String
+    Default: ''
+    Description: Private inbox for contact form messages. Confirm the SNS subscription.
+  OrderReviewEmail:
+    Type: String
+    Default: ''
+    Description: Email address for paid orders requiring review. Confirm the SNS subscription after deployment.
   EnablePayments:
     Type: String
     AllowedValues: ['true', 'false']
     Default: 'false'
-    Description: Enable sandbox Stripe checkout and Lulu fulfillment only after supplying valid credentials.
+    Description: Enable Stripe checkout and Lulu fulfillment in the configured mode.
   EnableAdmin:
     Type: String
     AllowedValues: ['true', 'false']
@@ -37,6 +49,14 @@ Parameters:
     Type: String
     Default: https://example.invalid
     Description: Set to the CloudFront URL after initial deployment, before enabling payments.
+  CustomDomainName:
+    Type: String
+    Default: ''
+    Description: Primary custom domain for the live distribution.
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: ACM certificate in us-east-1 covering the primary domain and its www subdomain.
   PrintMarginCents:
     Type: Number
     Default: 500
@@ -69,13 +89,39 @@ Parameters:
     Type: String
     NoEcho: true
     Default: disabled
+  LiveSecretsParameter:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^/sourcebound/live/credentials$'
+    Description: SSM SecureString JSON bundle for live checkout.
   SandboxSecretsParameter:
     Type: String
     Default: ''
     AllowedPattern: '^$|^/[A-Za-z0-9_./-]+$'
     Description: Optional existing SSM SecureString JSON bundle, loaded at cold start; no credentials in Lambda configuration.
+Rules:
+  IsolateLiveCredentials:
+    RuleCondition: !Equals [!Ref PaymentMode, live]
+    Assertions:
+      - Assert: !Equals [!Ref SandboxSecretsParameter, '']
+        AssertDescription: Live stacks cannot use the sandbox credential bundle.
+      - Assert: !Or
+          - !Equals [!Ref EnablePayments, 'false']
+          - !Equals [!Ref LiveSecretsParameter, /sourcebound/live/credentials]
+        AssertDescription: Live payments require the separate live credential bundle.
+  CustomDomainPair:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref CustomDomainName, ''], !Equals [!Ref CertificateArn, '']]
+          - !And [!Equals [!Ref PaymentMode, live], !Not [!Equals [!Ref CustomDomainName, '']], !Not [!Equals [!Ref CertificateArn, '']]]
+        AssertDescription: Supply both custom domain and certificate on live stacks only.
 Conditions:
+  LiveMode: !Equals [!Ref PaymentMode, live]
+  HasCustomDomain: !And [!Condition LiveMode, !Not [!Equals [!Ref CustomDomainName, '']]]
+  HasLiveSecrets: !And [!Condition LiveMode, !Not [!Equals [!Ref LiveSecretsParameter, '']]]
   HasWorkerFailureEmail: !Not [!Equals [!Ref WorkerFailureEmail, '']]
+  HasContactEmail: !Not [!Equals [!Ref ContactEmail, '']]
+  HasOrderReviewEmail: !Not [!Equals [!Ref OrderReviewEmail, '']]
   PaymentsEnabled: !Equals [!Ref EnablePayments, 'true']
   AdminEnabled: !Equals [!Ref EnableAdmin, 'true']
   HasSandboxSecrets: !Not [!Equals [!Ref SandboxSecretsParameter, '']]
@@ -101,14 +147,16 @@ Globals:
         SOURCEBOUND_PRINT_MARGIN_CENTS: !Sub '${PrintMarginCents}'
         SOURCEBOUND_PAYMENT_RESERVE_BPS: !Sub '${PaymentReserveBPS}'
         SOURCEBOUND_PRINT_TAX_CODE: txcd_35010000
+        SOURCEBOUND_PAYMENT_MODE: !Ref PaymentMode
+        SOURCEBOUND_LIVE_SECRETS_PARAMETER: !If [LiveMode, !Ref LiveSecretsParameter, '']
         SOURCEBOUND_SANDBOX_SECRETS_PARAMETER: !Ref SandboxSecretsParameter
         SOURCEBOUND_PAYMENTS_ENABLED: !Ref EnablePayments
         SOURCEBOUND_ADMIN_ENABLED: !Ref EnableAdmin
-        STRIPE_SECRET_KEY: !If [PaymentsEnabled, !Ref StripeSecretKey, '']
-        STRIPE_WEBHOOK_SECRET: !If [PaymentsEnabled, !Ref StripeWebhookSecret, '']
-        LULU_CLIENT_KEY: !If [PaymentsEnabled, !Ref LuluClientKey, '']
-        LULU_CLIENT_SECRET: !If [PaymentsEnabled, !Ref LuluClientSecret, '']
-        SOURCEBOUND_ADMIN_PASSWORD: !If [AdminEnabled, !Ref AdminPassword, '']
+        STRIPE_SECRET_KEY: !If [LiveMode, '', !If [PaymentsEnabled, !Ref StripeSecretKey, '']]
+        STRIPE_WEBHOOK_SECRET: !If [LiveMode, '', !If [PaymentsEnabled, !Ref StripeWebhookSecret, '']]
+        LULU_CLIENT_KEY: !If [LiveMode, '', !If [PaymentsEnabled, !Ref LuluClientKey, '']]
+        LULU_CLIENT_SECRET: !If [LiveMode, '', !If [PaymentsEnabled, !Ref LuluClientSecret, '']]
+        SOURCEBOUND_ADMIN_PASSWORD: !If [LiveMode, '', !If [AdminEnabled, !Ref AdminPassword, '']]
 Resources:
   Database:
     Type: AWS::DynamoDB::Table
@@ -116,6 +164,7 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification: !If [LiveMode, {PointInTimeRecoveryEnabled: true}, !Ref 'AWS::NoValue']
       TimeToLiveSpecification: {AttributeName: expires_at, Enabled: true}
       StreamSpecification: {StreamViewType: NEW_IMAGE}
       AttributeDefinitions:
@@ -164,10 +213,21 @@ Resources:
         why: serve checkout and protected admin routes; read sandbox credentials at cold start rather than expose them in Lambda configuration
         must: [SSM access scoped to the configured parameter; keep sandbox credentials out of templates]
     Properties:
+      Environment:
+        Variables:
+          SOURCEBOUND_CONTACT_TOPIC: !If [HasContactEmail, !Ref ContactTopic, '']
       Policies:
+        - !If
+          - HasContactEmail
+          - Statement: [{Effect: Allow, Action: 'sns:Publish', Resource: !Ref ContactTopic}]
+          - !Ref AWS::NoValue
         - !If
           - HasSandboxSecrets
           - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
+          - !Ref AWS::NoValue
+        - !If
+          - HasLiveSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${LiveSecretsParameter}'}]
           - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
         - Statement:
@@ -185,9 +245,12 @@ Resources:
     Type: AWS::Serverless::Function
     Metadata:
       com.aws.cloudformation.Context:
-        why: render volumes and submit paid orders to Lulu sandbox; read the same encrypted credentials as checkout
-        must: [SSM access scoped to the configured parameter; retain idempotent fulfillment claims]
+        why: render volumes and report failed runs
+        must: [SSM access scoped to the configured parameter; retain conditional render claims]
     Properties:
+      Environment:
+        Variables:
+          SOURCEBOUND_WORKER_FAILURE_TOPIC: !If [HasWorkerFailureEmail, !Ref WorkerFailureTopic, '']
       MemorySize: 2048
       Timeout: 120
       ReservedConcurrentExecutions: !If [ReserveWorkerConcurrency, !Ref WorkerConcurrency, !Ref 'AWS::NoValue']
@@ -196,10 +259,18 @@ Resources:
           - HasSandboxSecrets
           - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
           - !Ref AWS::NoValue
+        - !If
+          - HasLiveSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${LiveSecretsParameter}'}]
+          - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
         - S3CrudPolicy: {BucketName: !Ref Artifacts}
         - DynamoDBStreamReadPolicy: {TableName: !Ref Database, StreamName: '*'}
         - SQSSendMessagePolicy: {QueueName: !GetAtt WorkerFailures.QueueName}
+        - !If
+          - HasWorkerFailureEmail
+          - Statement: [{Effect: Allow, Action: 'sns:Publish', Resource: !Ref WorkerFailureTopic}]
+          - !Ref AWS::NoValue
       Events:
         Changes:
           Type: DynamoDB
@@ -207,19 +278,85 @@ Resources:
             Stream: !GetAtt Database.StreamArn
             StartingPosition: TRIM_HORIZON
             BatchSize: 1
-            MaximumRetryAttempts: 100
+            MaximumRetryAttempts: 5
             MaximumRecordAgeInSeconds: 86400
             DestinationConfig:
               OnFailure: {Type: SQS, Destination: !GetAtt WorkerFailures.Arn}
             FilterCriteria:
               Filters:
-                - Pattern: '{"eventName":["INSERT","MODIFY"],"dynamodb":{"NewImage":{"work":{"S":["render","fulfill"]}}}}'
+                - Pattern: '{"eventName":["INSERT","MODIFY"],"dynamodb":{"NewImage":{"work":{"S":["render","render-failed"]}}}}'
   WorkerLogs:
     Type: AWS::Logs::LogGroup
     Properties: {LogGroupName: !Sub '/aws/lambda/${WorkerFunction}', RetentionInDays: 7}
+  FulfillmentFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: submit paid orders to Lulu independently of render retries
+        must: [SSM access scoped to the configured parameter; retain idempotent fulfillment claims]
+    Properties:
+      Environment:
+        Variables:
+          SOURCEBOUND_REVIEW_TOPIC: !If [HasOrderReviewEmail, !Ref OrderReviewTopic, '']
+      MemorySize: 2048
+      Timeout: 120
+      Policies:
+        - !If
+          - HasSandboxSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
+          - !Ref AWS::NoValue
+        - !If
+          - HasLiveSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${LiveSecretsParameter}'}]
+          - !Ref AWS::NoValue
+        - DynamoDBCrudPolicy: {TableName: !Ref Database}
+        - S3CrudPolicy: {BucketName: !Ref Artifacts}
+        - DynamoDBStreamReadPolicy: {TableName: !Ref Database, StreamName: '*'}
+        - SQSSendMessagePolicy: {QueueName: !GetAtt WorkerFailures.QueueName}
+        - !If
+          - HasOrderReviewEmail
+          - Statement: [{Effect: Allow, Action: 'sns:Publish', Resource: !Ref OrderReviewTopic}]
+          - !Ref AWS::NoValue
+      Events:
+        Changes:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt Database.StreamArn
+            StartingPosition: TRIM_HORIZON
+            BatchSize: 1
+            MaximumRetryAttempts: 5
+            MaximumRecordAgeInSeconds: 86400
+            DestinationConfig:
+              OnFailure: {Type: SQS, Destination: !GetAtt WorkerFailures.Arn}
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"eventName":["INSERT","MODIFY"],"dynamodb":{"NewImage":{"work":{"S":["fulfill","review"]}}}}'
+  FulfillmentLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub '/aws/lambda/${FulfillmentFunction}', RetentionInDays: 7}
   WorkerFailureTopic:
     Type: AWS::SNS::Topic
     Condition: HasWorkerFailureEmail
+  ContactTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasContactEmail
+  ContactSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasContactEmail
+    Properties:
+      Protocol: email
+      Endpoint: !Ref ContactEmail
+      TopicArn: !Ref ContactTopic
+  OrderReviewTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasOrderReviewEmail
+  OrderReviewSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasOrderReviewEmail
+    Properties:
+      Protocol: email
+      Endpoint: !Ref OrderReviewEmail
+      TopicArn: !Ref OrderReviewTopic
   WorkerFailureTopicPolicy:
     Type: AWS::SNS::TopicPolicy
     Condition: HasWorkerFailureEmail
@@ -265,13 +402,24 @@ Resources:
         why: poll Lulu sandbox order status without an always-running service; load credentials from the encrypted bundle
         must: [SSM access scoped to the configured parameter; preserve scheduled order reconciliation]
     Properties:
+      Environment:
+        Variables:
+          SOURCEBOUND_REVIEW_TOPIC: !If [HasOrderReviewEmail, !Ref OrderReviewTopic, '']
       Policies:
         - !If
           - HasSandboxSecrets
           - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SandboxSecretsParameter}'}]
           - !Ref AWS::NoValue
+        - !If
+          - HasLiveSecrets
+          - Statement: [{Effect: Allow, Action: 'ssm:GetParameter', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${LiveSecretsParameter}'}]
+          - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
         - S3CrudPolicy: {BucketName: !Ref Artifacts}
+        - !If
+          - HasOrderReviewEmail
+          - Statement: [{Effect: Allow, Action: 'sns:Publish', Resource: !Ref OrderReviewTopic}]
+          - !Ref AWS::NoValue
       Timeout: 120
       ReservedConcurrentExecutions: !If [ReserveRefreshConcurrency, !Ref RefreshConcurrency, !Ref 'AWS::NoValue']
       Events:
@@ -321,6 +469,13 @@ Resources:
     Properties:
       DistributionConfig:
         Enabled: true
+        Aliases: !If [HasCustomDomain, [!Ref CustomDomainName, !Sub 'www.${CustomDomainName}'], !Ref 'AWS::NoValue']
+        ViewerCertificate: !If
+          - HasCustomDomain
+          - AcmCertificateArn: !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - !Ref 'AWS::NoValue'
         DefaultRootObject: index.html
         HttpVersion: http2
         PriceClass: PriceClass_100

@@ -14,10 +14,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-const rendersPerSourceHour = 4
-const rendersPerDay = 40
+const rendersPerSourceHour = 20
+const rendersPerDay = 200
 
-func renderSource(remoteAddr string) string {
+func rateLimitSource(remoteAddr string) string {
 	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
 		remoteAddr = host
 	}
@@ -33,6 +33,10 @@ func renderSource(remoteAddr string) string {
 }
 
 func (s *dynamoStore) reserveRender(ctx context.Context, source string, now time.Time) (time.Duration, error) {
+	return s.reserveRateLimit(ctx, "render-limit", source, now, rendersPerSourceHour, rendersPerDay)
+}
+
+func (s *dynamoStore) reserveRateLimit(ctx context.Context, kind, source string, now time.Time, hourly, daily int) (time.Duration, error) {
 	now = now.UTC()
 	hour := now.Truncate(time.Hour)
 	day := now.Truncate(24 * time.Hour)
@@ -40,7 +44,7 @@ func (s *dynamoStore) reserveRender(ctx context.Context, source string, now time
 	counter := func(id string, limit int, expires time.Time) types.TransactWriteItem {
 		return types.TransactWriteItem{Update: &types.Update{
 			TableName:           &s.table,
-			Key:                 recordKey("render-limit", id),
+			Key:                 recordKey(kind, id),
 			ConditionExpression: aws.String("attribute_not_exists(accepted) OR accepted < :limit"),
 			UpdateExpression:    aws.String("SET expires_at = :expires ADD accepted :one"),
 			ExpressionAttributeValues: map[string]types.AttributeValue{
@@ -52,8 +56,8 @@ func (s *dynamoStore) reserveRender(ctx context.Context, source string, now time
 	}
 	_, err := s.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{
-			counter(fmt.Sprintf("hour#%d#%s", hour.Unix(), source), rendersPerSourceHour, reset[0]),
-			counter(fmt.Sprintf("day#%d", day.Unix()), rendersPerDay, reset[1]),
+			counter(fmt.Sprintf("hour#%d#%s", hour.Unix(), source), hourly, reset[0]),
+			counter(fmt.Sprintf("day#%d", day.Unix()), daily, reset[1]),
 		},
 	})
 	var canceled *types.TransactionCanceledException

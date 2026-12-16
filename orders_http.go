@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 
 	_ "embed"
+	"errors"
 
 	"fmt"
 	"html/template"
@@ -18,14 +19,15 @@ var ordersHTML string
 var ordersTemplate = template.Must(template.New("orders").Parse(ordersHTML))
 
 type orderView struct {
-	ReconcileToken                                       string `json:"-"`
-	ID, Snapshot, Repository, Status, VendorStatus       string
-	Subtotal, Shipping, Tax, Total, VendorCost, LuluPaid string
-	Volumes                                              []int
-	Copies                                               int
-	PrintOption                                          string
-	LuluJob                                              int64
-	Paid, Refresh, Review                                bool
+	ReconcileToken                                               string `json:"-"`
+	ID, Snapshot, Repository, Status, VendorStatus, ReviewReason string
+	StatusTone, StatusIcon                                       string
+	Subtotal, Shipping, Tax, Total, VendorCost, LuluPaid         string
+	Volumes                                                      []int
+	Copies                                                       int
+	PrintOption                                                  string
+	LuluJob                                                      int64
+	Paid, Refresh, Review                                        bool
 }
 
 func money(cents int64) string {
@@ -35,6 +37,9 @@ func money(cents int64) string {
 func orderFromRecord(r storedRecord) orderView {
 	o := orderView{ID: r.ID, Snapshot: r.Snapshot, Repository: r.Repository, Volumes: r.Volumes, Subtotal: money(r.Amount), Shipping: money(r.Shipping), LuluJob: r.LuluID, VendorStatus: r.VendorStatus, Paid: r.Paid > 0, Review: r.LuluStatus == "needs_review"}
 	o.Copies = max(1, r.Copies)
+	if o.Review {
+		o.ReviewReason = r.ReviewReason
+	}
 	o.PrintOption = r.PrintOption
 	if o.Paid {
 		o.Tax = money(r.Tax)
@@ -65,6 +70,14 @@ func orderFromRecord(r storedRecord) orderView {
 		o.Refresh = true
 	default:
 		o.Status = "Payment received"
+	}
+	switch {
+	case o.Review || r.VendorStatus == "REJECTED" || r.VendorStatus == "CANCELED":
+		o.StatusTone, o.StatusIcon = "required", "✕"
+	case r.VendorStatus == "SHIPPED":
+		o.StatusTone, o.StatusIcon = "approved", "✓"
+	default:
+		o.StatusTone, o.StatusIcon = "progress", "◷"
 	}
 	return o
 }
@@ -140,7 +153,11 @@ func (jobs *repositoryJobs) reconcileOrderHTTP(w http.ResponseWriter, r *http.Re
 		return
 	}
 	ctx := r.Context()
-	if err := jobs.saveLuluJob(ctx, id, job, job.Status.Name); err != nil {
+	if err := jobs.saveLuluJob(ctx, id, job, job.Status.Name, record.Version); err != nil {
+		if errors.Is(err, errConflict) {
+			http.Error(w, "This order changed during reconciliation. Reload the order list and try again.", http.StatusConflict)
+			return
+		}
 		writeJobError(w, err)
 		return
 	}

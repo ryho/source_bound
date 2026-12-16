@@ -14,10 +14,12 @@ import (
 	"strings"
 )
 
+const luluLive = "https://api.lulu.com"
 const luluSandbox = "https://api.sandbox.lulu.com"
 const luluShippingLevel = "MAIL"
 
 type luluConfig struct {
+	live                   bool
 	key, secret, packageID string
 	client                 *http.Client
 	artifactOrigin         string
@@ -34,7 +36,12 @@ func loadLulu(client *http.Client) (*luluConfig, error) {
 }
 
 func loadLuluSettings(client *http.Client, setting func(string) string) (*luluConfig, error) {
+	mode, err := paymentMode(setting)
+	if err != nil {
+		return nil, err
+	}
 	c := &luluConfig{
+		live:           mode == "live",
 		key:            setting("LULU_CLIENT_KEY"),
 		secret:         setting("LULU_CLIENT_SECRET"),
 		client:         client,
@@ -52,10 +59,17 @@ func loadLuluSettings(client *http.Client, setting func(string) string) (*luluCo
 		}
 	}
 	if c.key == "" || c.secret == "" || !c.generatedFiles() {
-		return nil, errors.New("Lulu requires sandbox credentials and S3 storage or a public HTTPS artifact origin")
+		return nil, errors.New("Lulu requires API credentials and S3 storage or a public HTTPS artifact origin")
 	}
 	c.packageID = paperbackPackage
 	return c, nil
+}
+
+func (c *luluConfig) apiOrigin() string {
+	if c.live {
+		return luluLive
+	}
+	return luluSandbox
 }
 
 func (c *luluConfig) generatedFiles() bool {
@@ -135,7 +149,7 @@ func (c *luluConfig) submit(ctx context.Context, orderID string, items []luluLin
 	if err != nil {
 		return 0, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, luluSandbox+"/print-jobs/", bytes.NewReader(payload))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiOrigin()+"/print-jobs/", bytes.NewReader(payload))
 	if err != nil {
 		return 0, err
 	}
@@ -155,7 +169,7 @@ func (c *luluConfig) submit(ctx context.Context, orderID string, items []luluLin
 
 func (c *luluConfig) accessToken(ctx context.Context) (string, error) {
 	tokenRequest, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		luluSandbox+"/auth/realms/glasstree/protocol/openid-connect/token", strings.NewReader("grant_type=client_credentials"))
+		c.apiOrigin()+"/auth/realms/glasstree/protocol/openid-connect/token", strings.NewReader("grant_type=client_credentials"))
 	if err != nil {
 		return "", err
 	}

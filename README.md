@@ -47,6 +47,11 @@ split into volumes, each with a calibration page and table of contents.
 The renderer checks the repository’s license material and includes relevant
 license text and notices in the book. When license enforcement is enabled,
 snapshots awaiting review are blocked from public downloads and checkout.
+Automatic approval requires one recognized root license from the print allowlist,
+an exact match (or an accepted license heading), compatible scoped licenses and
+file declarations, and the required notices in the rendered volumes. Unknown,
+modified, or conflicting terms require manual review. A manual approval must
+record the permission basis and its distribution scope.
 A matching manually approved snapshot can pass review on a later print run
 when the repository, commit or archive hash, file selection, and assessment
 match. Any at-cost restriction carries over.
@@ -98,6 +103,9 @@ Follow the [serverless deployment guide](deploy/aws/SERVERLESS.md) for the first
 SAM deployment and site upload. For an existing deployment, review the stack
 and region in your SAM configuration and the bucket and distribution in
 `deploy_static.sh` before running the project’s deployment scripts.
+
+Use the [separate live deployment](deploy/aws/LIVE.md) for real Stripe payments
+and Lulu fulfillment.
 
 ## Test changes
 

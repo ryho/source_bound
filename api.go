@@ -93,7 +93,7 @@ func apiHandler(jobs *repositoryJobs) http.Handler {
 	frontend, _ := fs.Sub(siteFiles, "site")
 	static := http.FileServer(http.FS(frontend))
 	mux.Handle("GET /{$}", static)
-	for _, asset := range []string{"index.html", "checkout.html", "checkout.js", "recover.js", "app.js", "config.js", "featured.js", "footer.css", "footer.js", "style.css", "snapshot.html", "order.html", "repository.html"} {
+	for _, asset := range []string{"index.html", "contact.html", "contact.js", "checkout.html", "checkout.js", "recover.js", "app.js", "config.js", "featured.js", "footer.css", "footer.js", "style.css", "snapshot.html", "order.html", "repository.html", "favicon.svg", "apple-touch-icon.png", "apple-touch-icon-120x120.png", "apple-touch-icon-152x152.png", "apple-touch-icon-167x167.png", "apple-touch-icon-1024x1024.png"} {
 		mux.Handle("GET /"+asset, static)
 	}
 	mux.HandleFunc("POST /v1/recover-book", recoverBookHTTP)
@@ -122,6 +122,7 @@ func apiHandler(jobs *repositoryJobs) http.Handler {
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			w.Header().Set("Access-Control-Expose-Headers", "Retry-After")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
 				return

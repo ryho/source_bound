@@ -4,8 +4,8 @@
 service, load balancer, RDS database, NAT gateway, or provisioned Lambda capacity.
 
 Requests go through CloudFront to static files in private S3 or through API
-Gateway to the Go Lambda API. DynamoDB Streams triggers a separate Lambda when
-a snapshot is queued or a paid order is ready for fulfillment. A scheduled
+Gateway to the Go Lambda API. DynamoDB Streams triggers separate Lambda consumers for PDF rendering and
+paid-order fulfillment. Each consumer has its own checkpoint and retry limit. A scheduled
 Lambda checks active Lulu orders every 30 minutes. No permanent worker polls
 the database in this deployment.
 
@@ -115,17 +115,17 @@ alert in the account before a public launch. It reports spending and does not
 place a hard ceiling on charges.
 
 API Gateway throttles at 10 requests/second with a burst of 20. PDF submissions
-also use atomic DynamoDB counters: four per source address per UTC hour and
-40 per UTC day across the site. IPv6 addresses are grouped by /64. Rejected
+also use atomic DynamoDB counters: 20 per source address per UTC hour and
+200 per UTC day across the site. IPv6 addresses are grouped by /64. Rejected
 admissions return HTTP 429 with a Retry-After header. Valid submissions consume
 quota before GitHub lookup and rendering. DynamoDB TTL removes expired counters.
 Optional worker and refresh reservations can be enabled after checking the
 regional quota.
 
 Set `WorkerFailureEmail` to subscribe an inbox to the worker failure queue alarm.
-The recipient must confirm the subscription through the AWS SNS email. The alarm
-sends email when it enters the ALARM state because the queue has a visible
-message.
+The recipient must confirm the subscription through the AWS SNS email. The topic receives a direct alert when a snapshot records a failed
+render. It also receives an alarm notification when the failure queue becomes
+nonempty after a stream event exhausts its retries.
 These are initial controls for a hobby deployment; adjust them
 after measuring actual usage. Duplicate stream deliveries are expected, and job
 claims/payment state use conditional writes. Interrupted Lulu submissions are

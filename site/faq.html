@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Frequently Asked Questions · Source Bound</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="footer.css">
+  <script src="config.js"></script>
+  <script src="footer.js" defer></script>
+</head>
+<body>
+  <nav><a href="index.html">Source Bound</a></nav>
+  <main>
+    <h1>Frequently Asked Questions</h1>
+
+    <h2>What is Source Bound?</h2>
+    <p>Source Bound turns a GitHub repository or source ZIP into a printed book, using the <a href="https://www.lulu.com/sell/sell-on-your-site/print-api">Lulu Print on Demand API</a>. Each book captures a specific version of a project, with formatted source code, a table of contents, and information needed to recover the original files from scans.</p>
+
+    <h2>Why would I print source code?</h2>
+    <p>A printed copy of source code helps people who are not software developers understand in a much more concrete way that software is information and speech. That in itself helps protect our First Amendment rights. If the worst comes to worst, it is also very realistic to ship a book to another country to transport the code and scan the book to retrieve the code. The idea was inspired by the printed PGP source code books of the 1990s.</p>
+
+    <h2>What repositories can I use?</h2>
+    <p>You can start with a public GitHub repository URL or a direct HTTPS link to a source ZIP. Source Bound can prepare a book from either, subject to file selection and license review.</p>
+
+    <h2>Since this project is partly about AI freedom, will you be printing AI models?</h2>
+    <p>The smallest model that I have found that I think has any chance of being restricted by the TRACE Act is qwen3:0.6b. Printing the completely unreadable weights for that model would take 98,500 pages across 124 volumes, and cost about $5,500. More normal modern models would consume thousands to tens of thousands of 800 page books. I do not consider that as compelling for First Amendment rights as, for example, the heretic project, which is actually human readable and can be contained in a single book. If you have better ideas about this or want a model printed anyway, <a href="contact.html">contact me</a>.</p>
+
+    <h2>What if my project is on your site and I don’t want it to be?</h2>
+    <p>Use the <a href="contact.html">contact form</a> to get in touch with me, and I will blacklist it. I don’t want anyone to be unhappy with this project.</p>
+
+    <h2>Can I really order a physical copy?</h2>
+    <p>Yes. You can select the volumes you want, choose quantities and available print options, and review shipping and pricing at checkout. The order will be sent to <a href="https://www.lulu.com/sell/sell-on-your-site/print-api">Lulu Print on Demand API</a>, and the books will be mailed to your address.</p>
+
+    <h2>Why is it so expensive?</h2>
+    <p>I feel that print on demand is actually quite inexpensive for what is happening in the background. And it is quite cheap for books with 100 to 200 pages (~$10), however for large repos that require multiple 800 pages books, the cost will be quite high (~$40+ each). I charge the cost of printing, shipping, taxes, and card processing, plus $5 per book for my time and AWS and ChatGPT bills. For some software licenses, commercial use is not allowed, so those sell for my exact costs. If you wish to order a lot of copies there are other providers that could be used, and you can <a href="contact.html">contact me to discuss</a>.</p>
+
+    <h2>Can I just download the book as a PDF?</h2>
+    <p>Yes. Once a snapshot is ready, you can download the interior and cover PDFs for each volume. You are free to print those on your own or do whatever you wish with them, including printing your own books, assuming you are complying with the software’s original licenses.</p>
+
+    <h2>Where do the cover photos come from?</h2>
+    <p>Software books have a long tradition of inexplicable photos on their covers, due to text book companies using whatever images they have the rights to on them. I have continued that tradition by including a random photo from the <a href="https://www.nga.gov/topics/index-american-design">Index of American Design</a>, a great depression era project to paint water colors of historical American objects and art.</p>
+
+    <h2>What happens if the repository is too large for one book?</h2>
+    <p>Source Bound splits large editions into volumes. Each volume includes a calibration page and table of contents. A source file may span multiple volumes, so keep all relevant volumes if you plan to recover it later.</p>
+
+    <h2>Can I recover the original files from a printed book?</h2>
+    <p>Yes. Scan all the pages, including the calibration page, table of contents pages, and every page belonging to the files you want to recover. Source Bound checks the recovered files against their printed SHA-256 hashes and packages them into a ZIP with their original paths. This website does allow uploading scans directly and downloading a zip of the folder. However, the file limits are low and for any practical project you would need to get the source code from <a href="https://github.com/ryho/source_bound">GitHub</a> and run it on your machine.</p>
+
+    <h2>How should I scan the pages?</h2>
+    <p>Scan full pages upright at 300 DPI in grayscale. Save them as PNG or JPEG files. Start with the calibration page, followed by the contents pages, then the source pages. I recommend cutting the binding off the book, and using a scanner with an automatic document feeder and two sided scanning. These are readily available for a few hundred dollars.</p>
+
+    <h2>Why does my book need a license review?</h2>
+    <p>Publicly available code can still have restrictions on copying, distribution, and commercial use. Source Bound checks license information and includes relevant notices in the book. If the permissions are unclear or conflicting, the snapshot will need manual review before its PDFs can be downloaded or printed. If your book requires manual review and you truly wish to have the PDFs or prints, <a href="contact.html">contact me</a> if I do not approve it in a few days. If you are a maintainer on the repo, you can tidy up the license files and submit it again. Just use a single LICENSE file at the top. Directories can have their own unique LICENSE file as well, as long as all licenses are accepted. Make sure the licenses are a direct match. GitHub can fill in the LICENSE file automatically for you; <a href="https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-license-to-a-repository">here are the instructions</a>. MIT is the most commonly used license on GitHub, but the full list of accepted licenses is AGPL-3.0, AGPL-3.0-only, GPL-2.0, GPL-3.0, MIT, BSD-2-Clause, BSD-3-Clause, BSD-4-Clause, Apache-2.0, ISC, MIT-0, Zlib, PostgreSQL, Python-2.0, Artistic-2.0, CC0-1.0, Unlicense, and 0BSD.</p>
+  </main>
+</body>
+</html>

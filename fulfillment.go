@@ -17,17 +17,42 @@ const fulfillmentTimeout = 25 * time.Second
 const fulfillmentLease = 90 * time.Second
 
 func (jobs *repositoryJobs) recordPayment(ctx context.Context, id, session string, subtotal, shipping, tax, total int64, address luluAddress) error {
+	return jobs.recordPaymentWithRate(ctx, id, session, subtotal, shipping, tax, total, address, "")
+}
+
+func (jobs *repositoryJobs) recordPaymentWithRate(ctx context.Context, id, session string, subtotal, shipping, tax, total int64, address luluAddress, rate string) error {
 	err := jobs.store.update(ctx, "order", id, func(r *storedRecord) error {
-		if r.Paid > 0 || r.Amount != subtotal || r.Shipping != shipping || (r.Session != "" && r.Session != session) {
+		if r.Paid > 0 || r.Amount != subtotal || (r.Session != "" && r.Session != session) {
 			return errConflict
+		}
+		// Stripe may omit the phone from the Checkout event even when the
+		// customer was created with it. Keep the number supplied with the quote.
+		if address.Phone == "" {
+			address.Phone = r.Address.Phone
+		}
+		validShipping := r.Shipping == shipping && len(r.ShippingChoices) == 0
+		for _, choice := range r.ShippingChoices {
+			if rate != "" && choice.StripeRate == rate && choice.Shipping == shipping {
+				r.Shipping, r.Cost = choice.Shipping, choice.VendorCost
+				r.ShippingLevel, r.ShippingName = choice.Level, choice.Name
+				validShipping = true
+				break
+			}
 		}
 		r.Paid = time.Now().Unix()
 		r.Session = session
 		r.Tax = tax
 		r.Total = total
 		if r.LuluStatus == "awaiting_payment" {
-			if !address.complete() || (r.Destination != "" && r.Destination != address.destinationKey()) {
-				r.LuluStatus = "needs_review"
+			if !validShipping || !address.complete() || (r.Destination != "" && r.Destination != address.destinationKey()) {
+				reason := "Shipping contact information is incomplete."
+				if !validShipping {
+					reason = "The selected shipping rate did not match the quote."
+				} else if r.Destination != "" && r.Destination != address.destinationKey() {
+					reason = "The shipping address changed after the quote."
+				}
+				markOrderReview(r, reason)
+				r.Address = address
 			} else {
 				r.Address = address
 			}
@@ -101,20 +126,31 @@ func (jobs *repositoryJobs) fulfillClaim(ctx context.Context, claim fulfillmentC
 	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelSave()
 	if err != nil {
-		log.Printf("Lulu sandbox order %s needs review: %v", claim.orderID, err)
+		log.Printf("Lulu order %s needs review: %v", claim.orderID, err)
 		saveErr := jobs.store.update(save, "order", claim.orderID, func(r *storedRecord) error {
 			if r.LuluStatus == "submitting" {
-				r.LuluStatus = "needs_review"
+				markOrderReview(r, "Lulu fulfillment failed or its outcome could not be confirmed. Check Lulu before retrying.")
 			}
 			return nil
 		})
 		return saveErr
 	}
-	return jobs.saveLuluJob(save, claim.orderID, luluJobStatus{ID: jobID}, "CREATED")
+	return jobs.saveLuluJob(save, claim.orderID, luluJobStatus{ID: jobID}, "CREATED", 0)
 }
 
-func (jobs *repositoryJobs) saveLuluJob(ctx context.Context, id string, job luluJobStatus, status string) error {
+func (jobs *repositoryJobs) saveLuluJob(ctx context.Context, id string, job luluJobStatus, status string, expectedVersion int64) error {
 	return jobs.store.update(ctx, "order", id, func(r *storedRecord) error {
+		if expectedVersion != 0 && r.Version != expectedVersion {
+			return errConflict
+		}
+		if r.LuluID != 0 && r.LuluID != job.ID {
+			return errConflict
+		}
+		if expectedVersion == 0 && r.LuluID != 0 {
+			// Reconciliation can record a job while its initial submission
+			// request is still returning. Keep the reconciled status.
+			return nil
+		}
 		if r.LuluStatus != "submitting" && r.LuluStatus != "needs_review" && r.LuluStatus != "submitted" {
 			return errConflict
 		}
@@ -124,6 +160,9 @@ func (jobs *repositoryJobs) saveLuluJob(ctx context.Context, id string, job lulu
 			r.LuluPaidCents = paid
 		}
 		r.VendorStatus = status
+		if status == "REJECTED" || status == "CANCELED" {
+			markOrderReview(r, "Lulu reported a rejected or canceled print job. Check the job in Lulu.")
+		}
 		r.RefreshAt = time.Now().Unix() + 60
 		r.Address = luluAddress{}
 		return nil
@@ -179,7 +218,7 @@ func (c *luluConfig) lookupJob(ctx context.Context, orderID string, id int64) (l
 	if err != nil {
 		return job, err
 	}
-	endpoint := luluSandbox + "/print-jobs/"
+	endpoint := c.apiOrigin() + "/print-jobs/"
 	if id > 0 {
 		endpoint += strconv.FormatInt(id, 10) + "/"
 	} else {
@@ -238,6 +277,7 @@ func (jobs *repositoryJobs) refreshLuluOnce(ctx context.Context) (bool, error) {
 			}
 			r.RefreshAt = time.Now().Unix() + 60
 			claimed = *r
+			claimed.Version++ // This update claims the poll and advances the version.
 			return nil
 		})
 		if errors.Is(err, errConflict) {
@@ -250,7 +290,11 @@ func (jobs *repositoryJobs) refreshLuluOnce(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("order %s: %w", claimed.ID, err)
 		}
-		return true, jobs.saveLuluJob(ctx, claimed.ID, job, job.Status.Name)
+		err = jobs.saveLuluJob(ctx, claimed.ID, job, job.Status.Name, claimed.Version)
+		if errors.Is(err, errConflict) {
+			return true, nil
+		}
+		return true, err
 	}
 	return false, nil
 }
@@ -260,7 +304,7 @@ func (jobs *repositoryJobs) claimOrder(ctx context.Context, id string) (fulfillm
 	var claim fulfillmentClaim
 	err := jobs.store.update(ctx, "order", id, func(r *storedRecord) error {
 		if r.LuluStatus == "submitting" && r.ClaimUntil <= time.Now().Unix() {
-			r.LuluStatus = "needs_review"
+			markOrderReview(r, "A Lulu submission timed out. Check Lulu before retrying.")
 			return nil
 		}
 		if r.LuluStatus != "awaiting_payment" || r.Paid == 0 || !r.Address.complete() || (c.generatedFiles() && !supportedPrintPackage(r.Package)) {

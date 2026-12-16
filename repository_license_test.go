@@ -142,8 +142,7 @@ SOFTWARE.`
 	}
 }
 
-func TestISCLicenseHeading(t *testing.T) {
-	const isc = `(ISC License)
+const testISC = `(ISC License)
 
 Copyright (c) 2026 Example Authors
 
@@ -158,13 +157,57 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`
+
+func TestISCLicenseHeading(t *testing.T) {
 	for _, heading := range []string{"ISC License", "  (ISC License)  "} {
-		files := []sourceFile{{"LICENSE", []byte(strings.Replace(isc, "(ISC License)", heading, 1))}}
+		files := []sourceFile{{"LICENSE", []byte(strings.Replace(testISC, "(ISC License)", heading, 1))}}
 		assessment := assessRepositoryLicense(files, files)
 		assessment.NoticesIncluded = true
 		if assessment.ID != "ISC" || !assessment.autoApproved() {
 			t.Fatalf("ISC heading %q was not approved: %+v", heading, assessment)
 		}
+	}
+}
+
+func TestScopedNestedLicenseAutoApproval(t *testing.T) {
+	root := sourceFile{"LICENSE", []byte(testUnlicense)}
+	nested := sourceFile{"app/LICENSE", []byte(testISC)}
+	code := sourceFile{"app/dialog/main.go", []byte("// SPDX-License-Identifier: ISC\npackage dialog")}
+	for _, tc := range []struct {
+		name     string
+		extra    []sourceFile
+		approved bool
+	}{
+		{"verified nested license", nil, true},
+		{"conflicting file declaration", []sourceFile{{"app/other.go", []byte("// SPDX-License-Identifier: Unlicense")}}, false},
+		{"ambiguous scope", []sourceFile{{"app/LICENSE-alt", []byte(testUnlicense)}}, false},
+		{"modified nested terms", []sourceFile{{"app/dialog/LICENSE", []byte(testISC + "\nCommercial distribution is prohibited.")}}, false},
+		{"unknown nested notice", []sourceFile{{"app/NOTICE", []byte("Additional terms apply.")}}, false},
+		{"narrower allowed scope", []sourceFile{
+			{"app/other/LICENSE", []byte(testUnlicense)},
+			{"app/other/main.go", []byte("// SPDX-License-Identifier: Unlicense")},
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := append([]sourceFile{root, nested, code}, tc.extra...)
+			selected := append([]sourceFile{root, code}, tc.extra...)
+			result := assessRepositoryLicense(archive, selected)
+			if result.autoApproved() {
+				t.Fatal("approved before confirming notices were printed")
+			}
+			appendix := repositoryNotices(archive, selected).appendix([]bookEntry{{path: code.name}})
+			var text strings.Builder
+			for _, page := range appendix {
+				text.WriteString(strings.Join(page, "\n"))
+			}
+			if !strings.Contains(text.String(), "app/LICENSE") || !strings.Contains(text.String(), "2026 Example Authors") {
+				t.Fatal("appendix omitted the scoped license or copyright")
+			}
+			result.NoticesIncluded = len(appendix) > 0
+			if result.autoApproved() != tc.approved {
+				t.Fatalf("auto approval = %t, want %t: %+v", result.autoApproved(), tc.approved, result)
+			}
+		})
 	}
 }
 

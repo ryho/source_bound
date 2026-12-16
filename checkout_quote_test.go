@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,8 +15,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 type quoteArtifacts struct{ files map[string][]byte }
@@ -50,7 +56,9 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 	if err := store.put(ctx, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	checkoutCalls, submissions := 0, 0
+	var checkoutCalls atomic.Int32
+	submissions := 0
+	stripeStarted, stripeContended := make(chan struct{}), make(chan struct{})
 	var charged int64
 	const sku = "0850X1100BWSTDCW060UW444GXX"
 	client := &http.Client{Transport: dynamoCheckoutTransport(func(r *http.Request) (*http.Response, error) {
@@ -83,8 +91,24 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 				amount += n
 			}
 			body = fmt.Sprintf(`{"currency":"usd","amount_total":%d,"tax_amount_exclusive":123}`, amount+1000+123)
+		case "/v1/customers":
+			body = `{"id":"cus_test_options"}`
+		case "/v1/shipping_rates":
+			body = `{"id":"shr_test_options"}`
 		case "/v1/checkout/sessions":
-			checkoutCalls++
+			attempt := checkoutCalls.Add(1)
+			if attempt > 1 {
+				if attempt == 2 {
+					close(stripeContended)
+				}
+				return &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+			}
+			close(stripeStarted)
+			select {
+			case <-stripeContended:
+			case <-time.After(5 * time.Second):
+				return nil, errors.New("second checkout request did not reach Stripe")
+			}
 			if err := r.ParseForm(); err != nil {
 				t.Fatal(err)
 			}
@@ -166,19 +190,51 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 	if !ok || orderID == quote.ID {
 		t.Fatal("quote token must have its own secret")
 	}
+	readExpiry := func() types.AttributeValue {
+		t.Helper()
+		result, err := store.client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName: &store.table, Key: recordKey("order", orderID), ConsistentRead: aws.Bool(true),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Item["expires_at"]
+	}
+	unused, err := store.get(ctx, "order", orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires, ok := readExpiry().(*types.AttributeValueMemberN)
+	if !ok || expires.Value != strconv.FormatInt(unused.QuoteExpires+86400, 10) {
+		t.Fatalf("unused quote missing 24-hour retention: %v", expires)
+	}
 	if result := post("/repositories/"+snapshot.ID+"/checkout", url.Values{"quote_id": {orderID}}.Encode()); result.Code != 404 {
 		t.Fatalf("order ID alone authorized checkout: %d", result.Code)
 	}
-	for range 2 {
-		response = post("/repositories/"+snapshot.ID+"/checkout", url.Values{"quote_id": {quote.ID}, "amount": {"1"}, "copies": {"10"}, "print_option": {"standard-matte"}}.Encode())
-		if response.Code != 303 {
-			t.Fatalf("checkout: %d %s", response.Code, response.Body.String())
+	startCheckout := func() *httptest.ResponseRecorder {
+		return post("/repositories/"+snapshot.ID+"/checkout", url.Values{"quote_id": {quote.ID}, "amount": {"1"}, "copies": {"10"}, "print_option": {"standard-matte"}}.Encode())
+	}
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- startCheckout() }()
+	select {
+	case <-stripeStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first checkout request did not reach Stripe")
+	}
+	second := startCheckout()
+	response = <-first
+	for _, result := range []*httptest.ResponseRecorder{response, second, startCheckout()} {
+		if result.Code != 303 || result.Header().Get("Location") != "https://checkout.stripe.com/c/pay/test" {
+			t.Fatalf("checkout did not reuse saved session: %d %s", result.Code, result.Body.String())
 		}
 	}
-	if checkoutCalls != 1 || charged != quote.Books {
-		t.Fatalf("quoted price changed or duplicate Stripe session: calls=%d charged=%d", checkoutCalls, charged)
+	if checkoutCalls.Load() < 2 || charged != quote.Books {
+		t.Fatalf("quoted price changed or overlapping requests were not tested: calls=%d charged=%d", checkoutCalls.Load(), charged)
 	}
-	body := fmt.Sprintf(`{"type":"checkout.session.completed","data":{"object":{"id":"cs_test_options","client_reference_id":%q,"payment_status":"paid","currency":"usd","amount_subtotal":%d,"amount_total":%d,"total_details":{"amount_tax":123,"amount_shipping":1000,"amount_discount":0},"customer_details":{"email":"sandbox@example.com","phone":"+12025550123"},"shipping_details":{"name":"Sandbox Test","address":{"line1":"Test Street","city":"Atlanta","state":"GA","postal_code":"30309","country":"US"}}}}}`, orderID, quote.Books, quote.Total)
+	if readExpiry() != nil {
+		t.Fatal("checkout did not remove the unused quote expiration")
+	}
+	body := fmt.Sprintf(`{"type":"checkout.session.completed","data":{"object":{"id":"cs_test_options","client_reference_id":%q,"payment_status":"paid","currency":"usd","amount_subtotal":%d,"amount_total":%d,"total_details":{"amount_tax":123,"amount_shipping":1000,"amount_discount":0},"shipping_cost":{"shipping_rate":"shr_test_options"},"customer_details":{"email":"sandbox@example.com","phone":"+12025550123"},"shipping_details":{"name":"Sandbox Test","address":{"line1":"Test Street","city":"Atlanta","state":"GA","postal_code":"30309","country":"US"}}}}}`, orderID, quote.Books, quote.Total)
 	for range 2 {
 		request := httptest.NewRequest("POST", "/v1/stripe/webhook", strings.NewReader(body))
 		stamp := time.Now().Unix()
@@ -196,6 +252,20 @@ func TestDynamoPrintQuoteCheckoutAndFulfillment(t *testing.T) {
 	}
 	if submissions != 1 {
 		t.Fatalf("duplicate fulfillment: %d", submissions)
+	}
+	submitted, err := store.get(ctx, "order", orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.saveLuluJob(ctx, orderID, luluJobStatus{ID: submitted.LuluID}, "SHIPPED", submitted.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.saveLuluJob(ctx, orderID, luluJobStatus{ID: submitted.LuluID}, "CREATED", submitted.Version); !errors.Is(err, errConflict) {
+		t.Fatalf("stale status update returned %v", err)
+	}
+	after, err := store.get(ctx, "order", orderID)
+	if err != nil || after.VendorStatus != "SHIPPED" {
+		t.Fatalf("stale update overwrote shipping status: %v, %v", after.VendorStatus, err)
 	}
 	if err := store.update(ctx, "order", orderID, func(saved *storedRecord) error { saved.QuoteExpires = time.Now().Add(-time.Hour).Unix(); return nil }); err != nil {
 		t.Fatal(err)

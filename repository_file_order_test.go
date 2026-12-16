@@ -17,7 +17,7 @@ func TestReadmeFollowsNoticesInPDF(t *testing.T) {
 		t.Skip("pdftotext is not installed")
 	}
 	files := []sourceFile{{"LICENSE", []byte("LICENSE_SOURCE_TOKEN")}, {"README.md", []byte("README_BODY_TOKEN")}, {"main.go", []byte("CODE_BODY_TOKEN")}}
-	volumes, err := renderRepositoryVolumes(context.Background(), files, &repositoryEdition{repository: "test/readme"}, [][]string{{"LICENSE_FRONT_TOKEN"}})
+	volumes, err := renderRepositoryVolumes(context.Background(), files, &repositoryEdition{repository: "test/readme"}, repositoryNoticeIndex{root: []string{"LICENSE_FRONT_TOKEN"}})
 	if err != nil {
 		t.Fatal(err)
 	}

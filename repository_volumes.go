@@ -20,16 +20,12 @@ type volumeLayout struct {
 	contents []bookEntry
 }
 
-func bookFrontPages(entries int) int {
-	return bookFrontPagesForRows(2 * entries)
-}
-
-func planRepositoryVolumes(pages []sourcePage, contents []bookEntry, appendixPages int) []volumeLayout {
-	return planVolumesWithReadme(pages, contents, appendixPages, false)
-}
-
-func planVolumesWithReadme(pages []sourcePage, contents []bookEntry, appendixPages int, repeat bool) []volumeLayout {
-	limit := maxPaperbackPages - appendixPages
+func planVolumesWithNotices(pages []sourcePage, contents []bookEntry, notices repositoryNoticeIndex, repeat bool) []volumeLayout {
+	single := notices.volume()
+	for _, entry := range contents {
+		single.addFile(entry.path, nil)
+	}
+	limit := maxPaperbackPages - single.pages()
 	if len(pages)+bookFrontPagesForRows(bookContentsRowCount(contents)) <= limit {
 		return []volumeLayout{{pages: pages, contents: contents}}
 	}
@@ -42,9 +38,6 @@ func planVolumesWithReadme(pages []sourcePage, contents []bookEntry, appendixPag
 	if repeat {
 		readmeRows = bookContentsRowCount(contents[:1])
 		readme = contents[0]
-		if readme.pages+bookFrontPagesForRows(bookContentsRowCount(contents[:2])) >= limit {
-			return nil
-		}
 		readmePages = pages[:readme.pages]
 		start, file = readme.pages, 1
 	}
@@ -55,18 +48,32 @@ func planVolumesWithReadme(pages []sourcePage, contents []bookEntry, appendixPag
 			entries = append(entries, readme)
 		}
 		contentsRows := readmeRows
+		volumeNotices := notices.volume()
+		if repeat {
+			volumeNotices.addFile(readme.path, nil)
+		}
 		for file < len(contents) {
 			entry := contents[file]
 			fileEnd := entry.start + entry.pages
 			remaining := fileEnd - end
 			entryRows := len(bookPathRows(entry.path)) + 1
-			available := limit - bookFrontPagesForRows(contentsRows+entryRows) - len(readmePages) - (end - start)
+			volumeNotices.addFile(entry.path, nil)
+			available := maxPaperbackPages - volumeNotices.pages() - bookFrontPagesForRows(contentsRows+entryRows) - len(readmePages) - (end - start)
 			if available <= 0 {
 				break
 			}
 			// Move a file to the next volume if it fits there in full.
-			if end > start && remaining > available && remaining <= limit-len(readmePages)-bookFrontPagesForRows(readmeRows+entryRows) {
-				break
+			if end > start && remaining > available {
+				nextNotices := notices.volume()
+				if repeat {
+					nextNotices.addFile(readme.path, nil)
+				}
+				nextNotices.addFile(entry.path, nil)
+				nextCapacity := maxPaperbackPages - nextNotices.pages() - len(readmePages) -
+					bookFrontPagesForRows(readmeRows+entryRows)
+				if remaining <= nextCapacity {
+					break
+				}
 			}
 			entry.start = len(readmePages) + end - start
 			entry.pages = min(remaining, available)
@@ -91,7 +98,7 @@ func planVolumesWithReadme(pages []sourcePage, contents []bookEntry, appendixPag
 	return volumes
 }
 
-func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *repositoryEdition, appendix [][]string) ([]repositoryVolume, error) {
+func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *repositoryEdition, notices repositoryNoticeIndex) ([]repositoryVolume, error) {
 	readme := -1
 	if edition.repeatReadme {
 		readme = readmeIndex(files, isZipSource(edition.repository))
@@ -101,7 +108,7 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 	if err != nil {
 		return nil, err
 	}
-	layouts := planVolumesWithReadme(pages, contents, len(appendix), readme >= 0)
+	layouts := planVolumesWithNotices(pages, contents, notices, readme >= 0)
 	if len(layouts) == 0 {
 		return nil, errors.New("README and notices leave no room for source pages in a volume")
 	}
@@ -118,6 +125,7 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 				return nil, err
 			}
 		}
+		appendix := notices.appendix(layout.contents)
 		pageCount := len(layout.pages) + bookFrontPagesForRows(bookContentsRowCount(layout.contents)) + len(appendix)
 		padding := 0
 		if len(layouts) > 1 {

@@ -18,15 +18,12 @@
   nav.setAttribute('aria-label', 'Footer');
   nav.append(
     link('About', 'index.html#why-print'),
+    link('FAQ', 'faq.html'),
     link('Source code', 'https://github.com/ryho/source_bound'),
-    link('Recovery guide', 'index.html#recover-heading'),
   );
-  const email = window.SOURCEBOUND_SUPPORT_EMAIL;
-  if (email) {
-    const order = document.body.dataset.page === 'order' && new URLSearchParams(location.search).get('id');
-    const subject = order ? '?subject=' + encodeURIComponent('Source Bound order ' + order) : '';
-    nav.append(link(order ? 'Email support' : 'Contact', 'mailto:' + email + subject));
-  }
+  const order = document.body.dataset.page === 'order' && new URLSearchParams(location.search).get('id');
+  const contactURL = order ? 'contact.html?' + new URLSearchParams({order}) : 'contact.html';
+  nav.append(link('Contact', contactURL));
 
   const credit = document.createElement('p');
   credit.append('Created by ', link('Ryan Hollis', 'https://ryho.io'));

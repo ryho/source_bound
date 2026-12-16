@@ -47,6 +47,52 @@ func (jobs *repositoryJobs) purchaseQuote(ctx context.Context, job repositoryJob
 		}
 	}
 	quote.optionLabel = option.Label
+	quote.address = address
+	// Keep book prices fixed while offering each service at its quoted shipping cost.
+	token, err := jobs.checkout.lulu.accessToken(ctx)
+	if err != nil {
+		return printQuote{}, err
+	}
+	seen := map[string]bool{}
+	for _, service := range quote.services {
+		if shipping != "" && service.Level != quote.shippingLevel {
+			continue
+		}
+		if seen[service.Level] {
+			continue
+		}
+		seen[service.Level] = true
+		quote.choices = append(quote.choices, quotedShipping{Level: service.Level, Name: service.Name})
+	}
+	type result struct {
+		index int
+		cost  printQuote
+		err   error
+	}
+	results := make(chan result, len(quote.choices))
+	for i, choice := range quote.choices {
+		if choice.Level == quote.shippingLevel {
+			results <- result{index: i, cost: quote}
+			continue
+		}
+		go func(i int, level string) {
+			cost, err := jobs.checkout.lulu.costQuote(ctx, token, items, address, quote.services, level)
+			results <- result{i, cost, err}
+		}(i, choice.Level)
+	}
+	var quoteErr error
+	for range quote.choices {
+		r := <-results
+		if r.err != nil {
+			quoteErr = r.err
+			continue
+		}
+		quote.choices[r.index].Shipping = r.cost.shipping
+		quote.choices[r.index].VendorCost = r.cost.vendorCost
+	}
+	if quoteErr != nil {
+		return printQuote{}, quoteErr
+	}
 	for _, n := range volumes {
 		quote.linePages = append(quote.linePages, record.PrintPages[n-1])
 	}
@@ -115,6 +161,8 @@ func (jobs *repositoryJobs) quoteCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		Volumes: volumes, Copies: copies, AtCost: quote.atCost, UnitAmounts: quote.unitAmounts, PrintOption: option.Label, Package: option.Package,
 		Amount: quote.booksAmount(), Shipping: quote.shipping, Cost: quote.vendorCost, Destination: quote.destination,
 		ShippingLevel: quote.shippingLevel, ShippingName: quote.shippingName, Tax: tax, Total: quote.booksAmount() + quote.shipping + tax, QuoteExpires: time.Now().Add(15 * time.Minute).Unix(), LuluStatus: "awaiting_payment"}
+	order.Address = address
+	order.ShippingChoices = quote.choices
 	if order.Total > 99999999 {
 		writeAPIError(w, 400, "The selected books exceed the checkout amount limit.")
 		return
@@ -135,7 +183,7 @@ func (jobs *repositoryJobs) quoteCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		lines = append(lines, line{n, quote.linePages[i], copies, quote.unitAmounts[i], quote.unitAmounts[i] * int64(copies)})
 	}
 	writeFrontendJSON(w, map[string]any{"quoteId": order.ID + "." + quoteSecret, "expiresAt": order.QuoteExpires, "lines": lines, "printOption": option.Label,
-		"booksCents": order.Amount, "shippingCents": order.Shipping, "taxCents": tax, "totalCents": order.Total, "shippingLevel": quote.shippingLevel, "shippingOptions": quote.services, "sandbox": true, "atCost": quote.atCost})
+		"booksCents": order.Amount, "shippingCents": order.Shipping, "taxCents": tax, "totalCents": order.Total, "shippingLevel": quote.shippingLevel, "shippingOptions": quote.services, "sandbox": !c.live, "atCost": quote.atCost})
 }
 
 func (jobs *repositoryJobs) checkoutSavedQuote(w http.ResponseWriter, r *http.Request, job repositoryJob, token string) {
@@ -144,50 +192,77 @@ func (jobs *repositoryJobs) checkoutSavedQuote(w http.ResponseWriter, r *http.Re
 		writeAPIError(w, http.StatusNotFound, "Quote not found.")
 		return
 	}
-	order, err := jobs.store.get(r.Context(), "order", id)
-	if err != nil {
-		writeJobError(w, err)
-		return
-	}
-	if subtle.ConstantTimeCompare([]byte(order.QuoteTokenHash), []byte(fmt.Sprintf("%x", sha256.Sum256([]byte(secret))))) != 1 {
-		writeAPIError(w, http.StatusNotFound, "Quote not found.")
-		return
-	}
-	if order.Snapshot != job.id || (order.Session == "" && order.AtCost != job.atCost) || order.QuoteExpires == 0 || order.QuoteExpires < time.Now().Unix() || order.Paid > 0 || !supportedPrintPackage(order.Package) || len(order.UnitAmounts) != len(order.Volumes) {
-		writeAPIError(w, 409, "This quote has expired or is unavailable. Please get an updated price.")
-		return
-	}
-	if order.CheckoutURL != "" {
-		http.Redirect(w, r, order.CheckoutURL, http.StatusSeeOther)
-		return
-	}
-	if order.SessionExpires == 0 {
-		order.SessionExpires = time.Now().Add(31 * time.Minute).Unix()
-		if err := jobs.store.putOrder(r.Context(), &order); err != nil {
+	for attempt := range 6 {
+		if attempt > 0 {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(time.Duration(attempt) * 150 * time.Millisecond):
+			}
+		}
+		order, err := jobs.store.get(r.Context(), "order", id)
+		if err != nil {
 			writeJobError(w, err)
 			return
 		}
-	}
-	quote := printQuote{shipping: order.Shipping, vendorCost: order.Cost, destination: order.Destination, shippingLevel: order.ShippingLevel,
-		unitAmounts: order.UnitAmounts, copies: order.Copies, optionLabel: order.PrintOption, sessionExpires: order.SessionExpires, shippingName: order.ShippingName}
-	session, err := jobs.checkout.createSession(r.Context(), job, order.ID, order.OrderViewToken, order.Volumes, quote)
-	if err != nil {
-		log.Printf("Create quoted checkout for %s: %v", order.ID, err)
-		writeAPIError(w, 502, "Could not open Stripe Checkout. Please try again.")
-		return
-	}
-	if err := jobs.store.update(r.Context(), "order", order.ID, func(saved *storedRecord) error {
-		if saved.Session != "" && saved.Session != session.ID {
-			return errConflict
+		if subtle.ConstantTimeCompare([]byte(order.QuoteTokenHash), []byte(fmt.Sprintf("%x", sha256.Sum256([]byte(secret))))) != 1 {
+			writeAPIError(w, http.StatusNotFound, "Quote not found.")
+			return
 		}
-		saved.Session = session.ID
-		saved.CheckoutURL = session.URL
-		return nil
-	}); err != nil {
-		writeJobError(w, err)
+		if order.Snapshot != job.id || (order.Session == "" && order.AtCost != job.atCost) || order.QuoteExpires == 0 || order.QuoteExpires < time.Now().Unix() || order.Paid > 0 || !supportedPrintPackage(order.Package) || len(order.UnitAmounts) != len(order.Volumes) {
+			writeAPIError(w, 409, "This quote has expired or is unavailable. Please get an updated price.")
+			return
+		}
+		if len(order.ShippingChoices) > 5 {
+			writeAPIError(w, 409, "Choose a shipping service and request a new quote.")
+			return
+		}
+		if order.CheckoutURL != "" {
+			http.Redirect(w, r, order.CheckoutURL, http.StatusSeeOther)
+			return
+		}
+		if order.SessionExpires == 0 {
+			order.SessionExpires = time.Now().Add(31 * time.Minute).Unix()
+			if err := jobs.store.putOrder(r.Context(), &order); err != nil {
+				if errors.Is(err, errConflict) {
+					continue
+				}
+				writeJobError(w, err)
+				return
+			}
+		}
+		quote := printQuote{shipping: order.Shipping, vendorCost: order.Cost, destination: order.Destination, shippingLevel: order.ShippingLevel,
+			unitAmounts: order.UnitAmounts, copies: order.Copies, optionLabel: order.PrintOption, sessionExpires: order.SessionExpires, shippingName: order.ShippingName,
+			address: order.Address, choices: order.ShippingChoices}
+		session, err := jobs.checkout.createSession(r.Context(), job, order.ID, order.OrderViewToken, order.Volumes, quote)
+		if errors.Is(err, errStripeInFlight) {
+			continue
+		}
+		if err != nil {
+			log.Printf("Create quoted checkout for %s: %v", order.ID, err)
+			writeAPIError(w, 502, "Could not open Stripe Checkout. Please try again.")
+			return
+		}
+		if err := jobs.store.update(r.Context(), "order", order.ID, func(saved *storedRecord) error {
+			if saved.Session != "" && saved.Session != session.ID {
+				return errConflict
+			}
+			if saved.CheckoutURL != "" {
+				return nil
+			}
+			saved.Session = session.ID
+			saved.CheckoutURL = session.URL
+			saved.ShippingChoices = session.Choices
+			return nil
+		}); err != nil {
+			writeJobError(w, err)
+			return
+		}
+		http.Redirect(w, r, session.URL, http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, session.URL, http.StatusSeeOther)
+	w.Header().Set("Retry-After", "2")
+	writeAPIError(w, http.StatusServiceUnavailable, "Checkout is still opening. Please try again in a moment.")
 }
 
 func (c *checkoutConfig) estimatePrintTax(ctx context.Context, quote printQuote, address luluAddress) (int64, error) {

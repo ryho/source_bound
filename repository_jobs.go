@@ -143,12 +143,9 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 		edition.loadArtwork = randomCoverArtworkLoader()
 		license = assessRepositoryLicense(files, selected)
 		edition.repeatReadme = license.Status == licenseMissing
-		var appendix [][]string
-		appendix, err = repositoryNotices(files, selected)
-		if err == nil {
-			volumes, err = renderRepositoryVolumes(work, selected, &edition, appendix)
-			license.NoticesIncluded = len(appendix) > 0 && err == nil
-		}
+		notices := repositoryNotices(files, selected)
+		volumes, err = renderRepositoryVolumes(work, selected, &edition, notices)
+		license.NoticesIncluded = len(notices.root) > 0 && err == nil
 	}
 	prefix := ""
 	if err == nil && jobs.artifacts != nil {

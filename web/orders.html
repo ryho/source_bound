@@ -9,12 +9,16 @@
   dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; }
   dd { margin: 0; }
   button { font: inherit; padding: .5rem .75rem; background: #285442; color: white; border: 0; border-radius: .25rem; cursor: pointer; }
+  .order-status { display: inline-flex; align-items: baseline; gap: .35rem; font-weight: 650; }
+  .order-approved { color: #236044; }
+  .order-required { color: #a12929; }
+  .order-progress { color: #795500; }
 </style>
 {{end}}
 
 {{define "admin"}}<!doctype html>
 <html lang="en">
-<head>
+<head><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon-167x167.png"><link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png"><link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fulfillment orders · Source Bound</title>
   {{template "styles" .}}
@@ -26,7 +30,8 @@
   <article>
     <h2>{{.Repository}}</h2>
     <p>Order <code>{{.ID}}</code></p>
-    <p>{{.Status}}{{if .VendorStatus}} · {{.VendorStatus}}{{end}}</p>
+    <p class="order-status order-{{.StatusTone}}"><span aria-hidden="true">{{.StatusIcon}}</span> {{.Status}}{{if .VendorStatus}} · {{.VendorStatus}}{{end}}</p>
+    {{if .ReviewReason}}<p>Review reason: {{.ReviewReason}}</p>{{end}}
     <p>Paid {{.Total}}{{if .LuluPaid}} · Paid to Lulu {{.LuluPaid}}{{else if .VendorCost}} · Lulu quote {{.VendorCost}}{{end}}{{if .LuluJob}} · Lulu job {{.LuluJob}}{{end}}</p>
     {{if .ReconcileToken}}
       <form method="post" action="/admin/orders/{{.ID}}/reconcile">
@@ -49,6 +54,7 @@
 <body><main>
   <nav><a href="/">Source Bound</a></nav>
   <h1>Admin</h1>
+  <p>Service SHA: <code>{{.ServiceSHA}}</code></p>
   <ul>
     <li><a href="/admin/licenses">License review</a></li>
     <li><a href="/admin/orders">Print orders</a></li>

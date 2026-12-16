@@ -5,13 +5,33 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/awslabs/aws-lambda-go-api-proxy/httpadapter"
 )
+
+// buildSHA is set by scripts/build-lambda.sh when producing a deployable binary.
+var buildSHA = ""
+
+func currentServiceSHA() string {
+	if buildSHA != "" {
+		return buildSHA
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && setting.Value != "" {
+				return setting.Value
+			}
+		}
+	}
+	return "development"
+}
 
 func serveLambda() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -76,6 +96,10 @@ func newLambdaHandler(jobs *repositoryJobs, handler http.Handler) func(context.C
 
 func (jobs *repositoryJobs) processRecord(ctx context.Context, r storedRecord) error {
 	switch {
+	case r.Kind == "order" && r.Paid > 0 && r.LuluStatus == "needs_review" && r.ReviewNotifiedAt == 0:
+		return jobs.notifyOrderReview(ctx, r.ID)
+	case r.Kind == "snapshot" && r.Status == "failed" && r.FailureNotifiedAt == 0:
+		return jobs.notifySnapshotFailure(ctx, r.ID, publishNotification)
 	case r.Kind == "snapshot" && r.Status == "queued":
 		claim, err := jobs.claimSnapshot(ctx, r.ID)
 		if errors.Is(err, errConflict) {
@@ -117,6 +141,18 @@ func (jobs *repositoryJobs) processRecord(ctx context.Context, r storedRecord) e
 }
 
 func (jobs *repositoryJobs) refreshOrders(ctx context.Context) error {
+	// Retry reviews whose notification could not be delivered by the stream worker.
+	if os.Getenv("SOURCEBOUND_REVIEW_TOPIC") != "" {
+		rows, err := jobs.store.listWork(ctx, "review")
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if err := jobs.notifyOrderReview(ctx, r.ID); err != nil {
+				log.Printf("Review notification for order %s failed: %v", r.ID, err)
+			}
+		}
+	}
 	if jobs.checkout == nil || jobs.checkout.lulu == nil {
 		return nil
 	}

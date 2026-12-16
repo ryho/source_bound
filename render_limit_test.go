@@ -41,9 +41,9 @@ func TestDynamoRenderLimit(t *testing.T) {
 }
 
 func TestRenderSource(t *testing.T) {
-	if renderSource("192.0.2.1:1234") != renderSource("192.0.2.1") ||
-		renderSource("[2001:db8::1]:1234") != renderSource("2001:db8::2") ||
-		renderSource("192.0.2.1") == renderSource("192.0.2.2") {
+	if rateLimitSource("192.0.2.1:1234") != rateLimitSource("192.0.2.1") ||
+		rateLimitSource("[2001:db8::1]:1234") != rateLimitSource("2001:db8::2") ||
+		rateLimitSource("192.0.2.1") == rateLimitSource("192.0.2.2") {
 		t.Fatal("source address is not grouped consistently")
 	}
 }

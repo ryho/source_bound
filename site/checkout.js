@@ -1,9 +1,10 @@
 async function checkoutPage() {
  const id=params.get('id');if(!id)throw new Error('Choose a book before starting checkout.');
- const [job,catalog]=await Promise.all([json('/v1/repositories/'+encodeURIComponent(id)+'/view'),json('/v1/print-options')]);
+ const job=await json('/v1/repositories/'+encodeURIComponent(id)+'/view');
  el('h1','Make it a book');el('p',job.repository);link('Back to the PDFs','snapshot.html?id='+encodeURIComponent(id));
  if(!job.checkoutAvailable){el('p',job.licenseMessage||'This book is not available for checkout yet.');return}
- el('p','Sandbox checkout — test payments and simulated printing only.').className='checkout-notice';
+ const catalog=await json('/v1/print-options');
+ if(job.sandbox!==false)el('p','Sandbox checkout — test payments and simulated printing only.').className='checkout-notice';
  const form=el('form');form.className='print-checkout';
  form.innerHTML=`
  <fieldset><legend>1. Choose your volumes</legend><div class="volume-shortcuts"><button type="button" data-pick="first" class="secondary">First volume</button><button type="button" data-pick="all" class="secondary">All volumes</button></div><div class="volume-choices"></div><label>Copies of each selected volume <input name="copies" type="number" min="1" max="10" value="1" required></label><p class="book-count"></p></fieldset>
@@ -12,8 +13,9 @@ async function checkoutPage() {
  <label>Cover finish <select name="finish"><option value="matte">Matte</option><option value="gloss">Gloss</option></select></label>
 </div>
  <p>Every cover is printed in color. Hardcover books have the artwork printed directly on the cover, without a dust jacket.</p><div class="book-estimate" aria-live="polite"></div></fieldset>
- <fieldset><legend>3. Delivery address</legend><p>US delivery. Use this same address at Stripe Checkout.</p><div class="checkout-fields shipping-fields"></div>
- <label>Delivery service <select name="shipping_level"><option value="">Lowest available price</option></select></label><p>Get a price to see available delivery services. Change the service and update your quote to compare.</p></fieldset>
+ <fieldset id="delivery-address"><legend>3. Delivery address</legend><p>US delivery. We will copy this address to Stripe Checkout, where you can choose a shipping service.</p><div class="checkout-fields shipping-fields"></div>
+ <label class="shipping-fallback" hidden>Delivery service <select name="shipping_level"></select></label>
+ <p>We use this address to quote delivery and tax. Return here to update it before paying.</p></fieldset>
  <button type="submit">Get my price</button><p role="status" class="quote-status"></p>`;
  const choices=form.querySelector('.volume-choices');
  const volumes=job.printPageCounts?.length?job.printPageCounts.map((pages,i)=>({number:i+1,pages})):job.volumes||[];
@@ -22,13 +24,14 @@ async function checkoutPage() {
   const field=el('label',label,form.querySelector('.shipping-fields')),input=el('input',undefined,field);Object.assign(input,{name:'shipping_'+name,type,autocomplete,maxLength,required:name!=='line2'});if(name==='state')input.pattern='[A-Za-z]{2}';if(name==='zip'){input.pattern='[0-9]{5}(-[0-9]{4})?';input.inputMode='numeric'}
  }
  const summary=el('section');summary.className='quote-summary';summary.hidden=true;
- const status=form.querySelector('.quote-status'),submit=form.querySelector('button[type=submit]'),shipping=form.querySelector('[name=shipping_level]');
+ const status=form.querySelector('.quote-status'),submit=form.querySelector('button[type=submit]');
  let quote, estimateSelection, estimateTimer, estimateRequest;
  const selectionKey=()=>[...choices.querySelectorAll('input:checked')].map(input=>input.value).join(',')+'|'+form.elements.copies.value+'|'+form.elements.binding.value+'|'+form.elements.finish.value;
  const estimate=form.querySelector('.book-estimate');
  function invalidate(){scheduleBookEstimate();quote=undefined;summary.hidden=true;const selected=[...form.querySelectorAll('[name=volume]:checked')].length,copies=Number(form.elements.copies.value)||1;form.querySelector('.book-count').textContent=`${selected} selected volume${selected===1?'':'s'} × ${copies} ${copies===1?'copy':'copies'} = ${selected*copies} books`;status.textContent=''}
- form.addEventListener('input',invalidate);form.addEventListener('change',event=>{if(event.target.name!=='shipping_level')shipping.value='';invalidate()});
- for(const button of form.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>{for(const input of choices.querySelectorAll('input'))input.checked=button.dataset.pick==='all'||input.value==='1';shipping.value='';invalidate()});
+ function formChanged(event){if(event.target.name!=='shipping_level'){form.querySelector('.shipping-fallback').hidden=true;form.elements.shipping_level.replaceChildren()}invalidate()}
+ form.addEventListener('input',formChanged);form.addEventListener('change',formChanged);
+ for(const button of form.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>{for(const input of choices.querySelectorAll('input'))input.checked=button.dataset.pick==='all'||input.value==='1';invalidate()});
  const dollars=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(value/100);
  function scheduleBookEstimate() {
   const selection = selectionKey();
@@ -88,13 +91,19 @@ async function checkoutPage() {
    const result=await json('/v1/repositories/'+encodeURIComponent(id)+'/quote',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
    const current=new URLSearchParams(new FormData(form));current.set('selection','selected');current.set('print_option',current.get('binding')+'-'+current.get('finish'));
    if(current.toString()!==requested){status.textContent='Your options changed. Get an updated price.';return}
-   shipping.replaceChildren();el('option','Lowest available price',shipping).value='';for(const service of result.shippingOptions){const option=el('option',`${service.name} · ${dollars(service.costCents)}`,shipping);option.value=service.level}shipping.value=result.shippingLevel;
+   const fallback=form.querySelector('.shipping-fallback'),service=form.elements.shipping_level;
+   if(result.shippingOptions.length>5 && !body.get('shipping_level')){
+    service.replaceChildren();el('option','Choose a service',service).value='';for(const option of result.shippingOptions){el('option',`${option.name} · ${dollars(option.costCents)}`,service).value=option.level}
+    fallback.hidden=false;status.textContent='Stripe can show up to five services. Choose one here and get an updated price.';return;
+   }
    quote=result;summary.replaceChildren();el('h2','Your print quote',summary);el('p',result.printOption,summary);
    const list=el('ul',undefined,summary);for(const line of result.lines)el('li',`Volume ${line.volume}: ${line.copies} × ${dollars(line.unitCents)} = ${dollars(line.totalCents)}`,list);
    const totals=el('dl',undefined,summary);totals.className='quote-totals';for(const [label,value] of [['Books',result.booksCents],['Delivery',result.shippingCents],['Estimated sales tax',result.taxCents],['Estimated total',result.totalCents]]){el('dt',label,totals);el('dd',dollars(value),totals)}
    el('p',result.atCost ? 'This quote includes printing, delivery, and a payment processing allowance. Stripe confirms the final tax and total before you pay.' : 'Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
    const checkout=el('form',undefined,summary);checkout.method='POST';checkout.action=API+'/repositories/'+encodeURIComponent(id)+'/checkout';const input=el('input',undefined,checkout);input.type='hidden';input.name='quote_id';input.value=result.quoteId;
    el('button','Continue to secure checkout',checkout);checkout.addEventListener('submit',event=>{if(!quote||Date.now()>=quote.expiresAt*1000){event.preventDefault();invalidate();status.textContent='Your quote expired. Get an updated price.'}});
+   const change=el('a','Change address',summary);change.href='#delivery-address';change.addEventListener('click',()=>form.elements.shipping_line1.focus());
+   el('p',body.get('shipping_level')?'Your selected shipping service will be used at checkout.':'Choose your shipping service on Stripe. Delivery shown above is the lowest quoted option.',summary);
    el('p','Quote valid for 15 minutes. No payment is taken until you confirm in Stripe.',summary);summary.hidden=false;status.textContent='Your quote is ready.';
   }catch(error){status.textContent=error.message}finally{submit.disabled=false}
  });

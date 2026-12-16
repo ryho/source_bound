@@ -25,6 +25,8 @@ type printQuote struct {
 	copies                 int
 	optionLabel            string
 	services               []shippingService
+	address                luluAddress
+	choices                []quotedShipping
 	sessionExpires         int64
 	atCost                 bool
 }
@@ -35,6 +37,12 @@ type shippingService struct {
 	Cost    int64  `json:"costCents"`
 	MinDate string `json:"minDate,omitempty"`
 	MaxDate string `json:"maxDate,omitempty"`
+}
+
+// quotedShipping keeps the exact vendor cost for each selectable service.
+type quotedShipping struct {
+	Level, Name, StripeRate string
+	Shipping, VendorCost    int64
 }
 
 type luluQuoteItem struct {
@@ -134,6 +142,10 @@ func (c *luluConfig) quoteShipping(ctx context.Context, items []luluQuoteItem, a
 			return printQuote{}, errors.New("That delivery service is unavailable for these books and address")
 		}
 	}
+	return c.costQuote(ctx, token, items, address, services, level)
+}
+
+func (c *luluConfig) costQuote(ctx context.Context, token string, items []luluQuoteItem, address luluAddress, services []shippingService, level string) (printQuote, error) {
 	payload, err := json.Marshal(struct {
 		Items    []luluQuoteItem `json:"line_items"`
 		Address  luluAddress     `json:"shipping_address"`
@@ -142,7 +154,7 @@ func (c *luluConfig) quoteShipping(ctx context.Context, items []luluQuoteItem, a
 	if err != nil {
 		return printQuote{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, luluSandbox+"/print-job-cost-calculations/", bytes.NewReader(payload))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiOrigin()+"/print-job-cost-calculations/", bytes.NewReader(payload))
 	if err != nil {
 		return printQuote{}, err
 	}
@@ -199,7 +211,7 @@ func (c *luluConfig) shippingServices(ctx context.Context, token string, items [
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, luluSandbox+"/shipping-options/", bytes.NewReader(payload))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiOrigin()+"/shipping-options/", bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}

@@ -20,7 +20,10 @@ import (
 	"time"
 )
 
+var errStripeInFlight = errors.New("Stripe is still processing the idempotent request")
+
 type checkoutConfig struct {
+	live                       bool
 	key, webhookSecret, origin string
 	taxCode                    string
 	amount                     int64
@@ -38,12 +41,20 @@ func loadCheckoutSettings(setting func(string) string) (*checkoutConfig, error) 
 	if key == "" {
 		return nil, nil
 	}
-	if !strings.HasPrefix(key, "sk_test_") && !strings.HasPrefix(key, "rk_test_") {
-		return nil, errors.New("print checkout requires a Stripe test key")
+	mode, err := paymentMode(setting)
+	if err != nil {
+		return nil, err
+	}
+	keyMode := "test"
+	if mode == "live" {
+		keyMode = "live"
+	}
+	if !strings.HasPrefix(key, "sk_"+keyMode+"_") && !strings.HasPrefix(key, "rk_"+keyMode+"_") {
+		return nil, errors.New("Stripe key does not match the configured payment mode")
 	}
 	secret := setting("STRIPE_WEBHOOK_SECRET")
 	origin, err := url.Parse(setting("SOURCEBOUND_PUBLIC_URL"))
-	if err != nil || origin.Hostname() == "" || origin.User != nil || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" ||
+	if err != nil || (mode == "live" && origin.Scheme != "https") || origin.Hostname() == "" || origin.User != nil || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" ||
 		(origin.Path != "" && origin.Path != "/") ||
 		(origin.Scheme != "https" && !(origin.Scheme == "http" && (origin.Hostname() == "localhost" || origin.Hostname() == "127.0.0.1"))) {
 		return nil, errors.New("SOURCEBOUND_PUBLIC_URL must be an HTTPS origin or a local HTTP origin")
@@ -60,7 +71,7 @@ func loadCheckoutSettings(setting func(string) string) (*checkoutConfig, error) 
 		}
 	}
 	c := &checkoutConfig{
-		key: key, webhookSecret: secret, amount: amount, taxCode: taxCode,
+		live: mode == "live", key: key, webhookSecret: secret, amount: amount, taxCode: taxCode,
 		origin: origin.Scheme + "://" + origin.Host,
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -168,7 +179,7 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 		}
 	}
 	orderID := rand.Text()
-	record := storedRecord{ID: orderID, Kind: "order", OrderViewToken: rand.Text(), Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, ShippingLevel: quote.shippingLevel, Cost: quote.vendorCost, Destination: quote.destination, Copies: quote.copies, UnitAmounts: quote.unitAmounts, PrintOption: quote.optionLabel}
+	record := storedRecord{ID: orderID, Kind: "order", OrderViewToken: rand.Text(), Snapshot: job.id, Repository: job.repository, Created: time.Now().Unix(), Amount: amount, LuluStatus: fulfillment, Volumes: volumes, Package: packageID, Shipping: quote.shipping, ShippingLevel: quote.shippingLevel, Cost: quote.vendorCost, Destination: quote.destination, Copies: quote.copies, UnitAmounts: quote.unitAmounts, PrintOption: quote.optionLabel, Address: quote.address, ShippingChoices: quote.choices}
 	if err := jobs.store.putOrder(ctx, &record); err != nil {
 		writeJobError(w, err)
 		return
@@ -184,6 +195,7 @@ func (jobs *repositoryJobs) startCheckoutHTTP(w http.ResponseWriter, r *http.Req
 			return errConflict
 		}
 		r.Session = session.ID
+		r.ShippingChoices = session.Choices
 		return nil
 	}); err != nil {
 		writeJobError(w, err)
@@ -225,8 +237,9 @@ func checkoutVolumes(form url.Values, count int) ([]int, error) {
 }
 
 type stripeCheckoutSession struct {
-	ID  string `json:"id"`
-	URL string `json:"url"`
+	ID      string           `json:"id"`
+	URL     string           `json:"url"`
+	Choices []quotedShipping `json:"-"`
 }
 
 func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, orderID, viewToken string, volumes []int, quote printQuote) (stripeCheckoutSession, error) {
@@ -249,6 +262,61 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 		values.Set("expires_at", strconv.FormatInt(quote.sessionExpires, 10))
 	}
 	if quote.destination != "" {
+		if quote.address.Street1 != "" {
+			customer := url.Values{"name": {quote.address.Name}, "phone": {quote.address.Phone}, "shipping[name]": {quote.address.Name}, "shipping[phone]": {quote.address.Phone}}
+			for key, value := range map[string]string{"line1": quote.address.Street1, "line2": quote.address.Street2, "city": quote.address.City, "state": quote.address.State, "postal_code": quote.address.Postcode, "country": quote.address.Country} {
+				if value != "" {
+					customer.Set("shipping[address]["+key+"]", value)
+				}
+			}
+			id, err := c.createStripeObject(ctx, "/v1/customers", orderID+"-customer", "cus_", customer)
+			if err != nil {
+				return stripeCheckoutSession{}, err
+			}
+			values.Set("customer", id)
+			values.Set("customer_update[shipping]", "auto")
+		}
+		values.Set("custom_text[shipping_address][message]", "To change your address, go to the previous page and get a new quote. If you change the address here and the shipping is more expensive, your payment may be rejected.")
+	}
+	choices := append([]quotedShipping(nil), quote.choices...)
+	if len(choices) > 0 {
+		if len(choices) > 5 {
+			return stripeCheckoutSession{}, errors.New("Stripe supports at most five shipping options")
+		}
+		type rateResult struct {
+			index int
+			id    string
+			err   error
+		}
+		results := make(chan rateResult, len(choices))
+		for i := range choices {
+			choice := choices[i]
+			rate := url.Values{"display_name": {choice.Name}, "type": {"fixed_amount"}, "fixed_amount[currency]": {"usd"}, "fixed_amount[amount]": {strconv.FormatInt(choice.Shipping, 10)}}
+			if c.taxCode != "" {
+				rate.Set("tax_behavior", "exclusive")
+				rate.Set("tax_code", "txcd_92010001")
+			}
+			go func(i int, level string, rate url.Values) {
+				id, err := c.createStripeObject(ctx, "/v1/shipping_rates", orderID+"-rate-"+level, "shr_", rate)
+				results <- rateResult{i, id, err}
+			}(i, choice.Level, rate)
+		}
+		var rateErr error
+		for range choices {
+			r := <-results
+			if r.err != nil {
+				rateErr = r.err
+				continue
+			}
+			choices[r.index].StripeRate = r.id
+		}
+		if rateErr != nil {
+			return stripeCheckoutSession{}, rateErr
+		}
+		for i, choice := range choices {
+			values.Set(fmt.Sprintf("shipping_options[%d][shipping_rate]", i), choice.StripeRate)
+		}
+	} else if quote.destination != "" {
 		const rate = "shipping_options[0][shipping_rate_data]"
 		shippingLabel := "Standard shipping"
 		if quote.shippingName != "" {
@@ -262,7 +330,6 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 			values.Set(rate+"[tax_behavior]", "exclusive")
 			values.Set(rate+"[tax_code]", "txcd_92010001")
 		}
-		values.Set("custom_text[shipping_address][message]", "Use the same shipping address you entered for the quote.")
 	}
 	for i := range max(1, len(volumes)) {
 		line := fmt.Sprintf("line_items[%d]", i)
@@ -298,6 +365,9 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 		return stripeCheckoutSession{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		return stripeCheckoutSession{}, errStripeInFlight
+	}
 	if resp.StatusCode != http.StatusOK {
 		var failure struct {
 			Error struct {
@@ -317,10 +387,46 @@ func (c *checkoutConfig) createSession(ctx context.Context, job repositoryJob, o
 		return stripeCheckoutSession{}, err
 	}
 	target, err := url.Parse(session.URL)
-	if err != nil || !strings.HasPrefix(session.ID, "cs_test_") || target.Scheme != "https" || target.Host != "checkout.stripe.com" || target.User != nil {
+	if err != nil || !c.matchesSessionMode(session.ID) || target.Scheme != "https" || target.Host != "checkout.stripe.com" || target.User != nil {
 		return stripeCheckoutSession{}, errors.New("Stripe returned an invalid checkout URL")
 	}
+	session.Choices = choices
 	return session, nil
+}
+
+func (c *checkoutConfig) createStripeObject(ctx context.Context, path, key, prefix string, values url.Values) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.stripe.com"+path, strings.NewReader(values.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.SetBasicAuth(c.key, "")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Idempotency-Key", key)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		return "", errStripeInFlight
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Stripe %s returned HTTP %d (request %q)", path, resp.StatusCode, resp.Header.Get("Request-Id"))
+	}
+	var result struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil || !strings.HasPrefix(result.ID, prefix) {
+		return "", errors.New("Stripe returned an invalid object")
+	}
+	return result.ID, nil
+}
+
+func (c *checkoutConfig) matchesSessionMode(id string) bool {
+	if c.live {
+		return strings.HasPrefix(id, "cs_live_")
+	}
+	return strings.HasPrefix(id, "cs_test_")
 }
 
 func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Request) {
@@ -345,14 +451,17 @@ func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Req
 		Live bool   `json:"livemode"`
 		Data struct {
 			Object struct {
-				ID            string          `json:"id"`
-				OrderID       string          `json:"client_reference_id"`
-				PaymentStatus string          `json:"payment_status"`
-				Currency      string          `json:"currency"`
-				Subtotal      int64           `json:"amount_subtotal"`
-				Total         int64           `json:"amount_total"`
-				Shipping      *stripeShipping `json:"shipping_details"`
-				Collected     *struct {
+				ID            string `json:"id"`
+				OrderID       string `json:"client_reference_id"`
+				PaymentStatus string `json:"payment_status"`
+				Currency      string `json:"currency"`
+				Subtotal      int64  `json:"amount_subtotal"`
+				Total         int64  `json:"amount_total"`
+				ShippingCost  *struct {
+					Rate string `json:"shipping_rate"`
+				} `json:"shipping_cost"`
+				Shipping  *stripeShipping `json:"shipping_details"`
+				Collected *struct {
 					Shipping *stripeShipping `json:"shipping_details"`
 				} `json:"collected_information"`
 				Customer struct {
@@ -372,8 +481,8 @@ func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Req
 		return
 	}
 	session := event.Data.Object
-	if !event.Live && (event.Type == "checkout.session.completed" || event.Type == "checkout.session.async_payment_succeeded") &&
-		session.PaymentStatus == "paid" && session.Currency == "usd" && strings.HasPrefix(session.ID, "cs_test_") && session.OrderID != "" {
+	if event.Live == jobs.checkout.live && (event.Type == "checkout.session.completed" || event.Type == "checkout.session.async_payment_succeeded") &&
+		session.PaymentStatus == "paid" && session.Currency == "usd" && jobs.checkout.matchesSessionMode(session.ID) && session.OrderID != "" {
 		details := session.Details
 		if details == nil || details.Shipping < 0 || details.Discount != 0 || details.Tax < 0 ||
 			session.Subtotal <= 0 || session.Total < session.Subtotal || session.Total-session.Subtotal < details.Shipping ||
@@ -392,8 +501,12 @@ func (jobs *repositoryJobs) stripeWebhookHTTP(w http.ResponseWriter, r *http.Req
 			address.City, address.State = shipping.Address.City, shipping.Address.State
 			address.Country, address.Postcode = shipping.Address.Country, shipping.Address.PostalCode
 		}
-		if err := jobs.recordPayment(r.Context(), session.OrderID, session.ID, session.Subtotal,
-			details.Shipping, details.Tax, session.Total, address); err != nil {
+		rate := ""
+		if session.ShippingCost != nil {
+			rate = session.ShippingCost.Rate
+		}
+		if err := jobs.recordPaymentWithRate(r.Context(), session.OrderID, session.ID, session.Subtotal,
+			details.Shipping, details.Tax, session.Total, address, rate); err != nil {
 			writeJobError(w, err)
 			return
 		}

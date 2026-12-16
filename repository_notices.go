@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"path"
 	"regexp"
 	"strings"
@@ -24,44 +23,42 @@ func editionDirectories(files []sourceFile) map[string]bool {
 	return directories
 }
 
-// Include standalone legal files that apply to the edition, even if the reader
-// omitted their source listings. Preserve common file-level notices as well,
-// since a source file may be split between independently sold volumes.
-func repositoryNotices(archive, selected []sourceFile) ([][]string, error) {
-	directories := editionDirectories(selected)
-	var pages [][]string
+type repositoryNoticeIndex struct {
+	root        []string
+	directories map[string][]string
+	headers     map[string][]string
+}
+
+func wrapNoticeLine(line string) []string {
+	text := []rune(strings.ReplaceAll(strings.TrimSuffix(line, "\r"), "\t", "    "))
 	var rows []string
-	appendLine := func(line string) {
-		line = strings.ReplaceAll(strings.TrimSuffix(line, "\r"), "\t", "    ")
-		text := []rune(line)
-		for len(text) > noticeWidth {
-			rows = append(rows, string(text[:noticeWidth]))
-			if len(rows) == noticeRows {
-				pages, rows = append(pages, rows), nil
-			}
-			text = text[noticeWidth:]
-		}
-		rows = append(rows, string(text))
-		if len(rows) == noticeRows {
-			pages, rows = append(pages, rows), nil
-		}
+	for len(text) > noticeWidth {
+		rows = append(rows, string(text[:noticeWidth]))
+		text = text[noticeWidth:]
 	}
+	return append(rows, string(text))
+}
+
+func repositoryNotices(archive, selected []sourceFile) repositoryNoticeIndex {
+	index := repositoryNoticeIndex{directories: make(map[string][]string), headers: make(map[string][]string)}
+	directories := editionDirectories(selected)
 	for _, file := range archive {
 		license, notice := legalFile(file.name)
-		if (!license && !notice) || !directories[path.Dir(file.name)] {
+		dir := path.Dir(file.name)
+		if (!license && !notice) || !directories[dir] {
 			continue
 		}
-		appendLine(file.name)
+		rows := wrapNoticeLine(file.name)
 		for line := range strings.SplitSeq(string(file.data), "\n") {
-			if len(pages) >= maxPaperbackPages-bookFrontPages(1) {
-				return nil, errors.New("license notices leave no room for source pages in a paperback volume")
-			}
-			appendLine(line)
+			rows = append(rows, wrapNoticeLine(line)...)
 		}
-		appendLine("")
+		rows = append(rows, "")
+		if dir == "." {
+			index.root = append(index.root, rows...)
+		} else {
+			index.directories[dir] = append(index.directories[dir], rows...)
+		}
 	}
-	seen := make(map[string]bool)
-	hasHeaders := false
 	for _, file := range selected {
 		license, notice := legalFile(file.name)
 		if license || notice {
@@ -69,25 +66,63 @@ func repositoryNotices(archive, selected []sourceFile) ([][]string, error) {
 		}
 		for line := range strings.SplitSeq(string(file.data), "\n") {
 			line = strings.TrimSpace(line)
-			if !sourceNoticeLine.MatchString(line) || seen[line] {
-				continue
-			}
-			seen[line] = true
-			if !hasHeaders {
-				appendLine("Notices reproduced from the included source files")
-				hasHeaders = true
-			}
-			appendLine(line)
-			if len(pages) >= maxPaperbackPages-bookFrontPages(1) {
-				return nil, errors.New("license notices leave no room for source pages in a paperback volume")
+			if sourceNoticeLine.MatchString(line) {
+				index.headers[file.name] = append(index.headers[file.name], line)
 			}
 		}
 	}
-	if len(rows) > 0 {
-		pages = append(pages, rows)
+	return index
+}
+
+type volumeNotices struct {
+	index       repositoryNoticeIndex
+	directories map[string]bool
+	headers     map[string]bool
+	rowCount    int
+}
+
+func (index repositoryNoticeIndex) volume() volumeNotices {
+	return volumeNotices{index: index, directories: make(map[string]bool), headers: make(map[string]bool), rowCount: len(index.root)}
+}
+
+func (v *volumeNotices) addFile(name string, emit func([]string)) {
+	add := func(rows []string) {
+		v.rowCount += len(rows)
+		if emit != nil {
+			emit(rows)
+		}
 	}
-	if len(pages) >= maxPaperbackPages-bookFrontPages(1) {
-		return nil, errors.New("license notices leave no room for source pages in a paperback volume")
+	for dir := path.Dir(name); dir != "." && !v.directories[dir]; dir = path.Dir(dir) {
+		v.directories[dir] = true
+		add(v.index.directories[dir])
 	}
-	return pages, nil
+	for _, header := range v.index.headers[name] {
+		if v.headers[header] {
+			continue
+		}
+		if len(v.headers) == 0 {
+			add([]string{"Notices reproduced from the included source files"})
+		}
+		v.headers[header] = true
+		add(wrapNoticeLine(header))
+	}
+}
+
+func (v volumeNotices) pages() int {
+	return (v.rowCount + noticeRows - 1) / noticeRows
+}
+
+func (index repositoryNoticeIndex) appendix(entries []bookEntry) [][]string {
+	selection := index.volume()
+	rows := append([]string(nil), index.root...)
+	for _, entry := range entries {
+		selection.addFile(entry.path, func(lines []string) { rows = append(rows, lines...) })
+	}
+	var pages [][]string
+	for len(rows) > 0 {
+		n := min(noticeRows, len(rows))
+		pages = append(pages, rows[:n])
+		rows = rows[n:]
+	}
+	return pages
 }

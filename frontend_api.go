@@ -36,6 +36,7 @@ func (jobs *repositoryJobs) snapshotViewHTTP(w http.ResponseWriter, r *http.Requ
 	available := job.status == "ready" && canDistribute && jobs.checkout != nil && (jobs.checkout.lulu == nil || jobs.checkout.lulu.supports(job))
 	data["checkoutAvailable"] = available
 	if available {
+		data["sandbox"] = !jobs.checkout.live
 		data["pricingMode"] = "quote"
 		data["quoteShipping"] = checkoutQuoteFieldsEnabled(jobs.checkout)
 	}

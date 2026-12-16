@@ -67,7 +67,7 @@ func (c *luluConfig) hardcoverDimensions(ctx context.Context, sku string, pages 
 		return gopdf.Rect{}, err
 	}
 	payload, _ := json.Marshal(map[string]any{"pod_package_id": sku, "interior_page_count": pages, "unit": "pt"})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, luluSandbox+"/cover-dimensions/", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiOrigin()+"/cover-dimensions/", bytes.NewReader(payload))
 	if err != nil {
 		return gopdf.Rect{}, err
 	}
