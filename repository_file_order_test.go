@@ -40,22 +40,31 @@ func TestLicenseNoticesThenReadmeInPDF(t *testing.T) {
 	}
 }
 
-func TestReadmeFirstAcrossVolumes(t *testing.T) {
+func TestReadmeFollowsRootLicenseAcrossVolumes(t *testing.T) {
 	readme := []byte("# Project\nIntroduction\n")
 	files := []sourceFile{{".github/README.md", []byte("Nested documentation")}, {"LICENSE", []byte(testUnlicense)}, {"README.md", readme}, {"main.go", []byte(strings.Repeat("source\n", maxPaperbackPages*bookRows))}}
 	pages, contents, err := paginateFiles(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if contents[0].path != "README.md" || contents[0].sha != sha256.Sum256(readme) || !bytes.Equal(pages[0].data, readme) {
-		t.Fatal("root README is not the first recoverable file")
+	if len(contents) < 2 || contents[0].path != "LICENSE" || contents[1].path != "README.md" {
+		t.Fatal("expected the root license followed by the root README")
+	}
+	readmeEntry := contents[1]
+	readmePage := pages[readmeEntry.start]
+	if readmeEntry.sha != sha256.Sum256(readme) || !bytes.Equal(readmePage.data, readme) {
+		t.Fatal("root README checksum or page data changed")
 	}
 	if files[0].name != ".github/README.md" {
 		t.Fatal("pagination reordered caller's slice")
 	}
 	volumes := planRepositoryVolumes(pages, contents, 1)
-	if len(volumes) < 2 || volumes[0].contents[0].path != "README.md" {
-		t.Fatal("README is not first in volume 1")
+	if len(volumes) < 2 {
+		t.Fatal("expected multiple volumes")
+	}
+	firstVolume := volumes[0].contents
+	if len(firstVolume) < 2 || firstVolume[0].path != "LICENSE" || firstVolume[1].path != "README.md" {
+		t.Fatal("expected the root license followed by the root README in volume 1")
 	}
 	for _, volume := range volumes {
 		if len(volume.pages)+bookFrontPages(len(volume.contents))+1 > maxPaperbackPages {
@@ -65,7 +74,7 @@ func TestReadmeFirstAcrossVolumes(t *testing.T) {
 	var recovered []byte
 	for _, volume := range volumes {
 		for _, page := range volume.pages {
-			if page.fileID == 1 {
+			if page.fileID == readmePage.fileID {
 				recovered = append(recovered, page.data...)
 			}
 		}

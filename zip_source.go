@@ -22,6 +22,8 @@ import (
 	"unicode/utf8"
 )
 
+const zipArchiveExpandedError = "This ZIP archive exceeds the %d MiB limit after decompression. SourceBound checks the full archive before selecting files for the book. Remove files you don't need from the ZIP and try again."
+
 func zipSource(raw string) (string, bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" || !strings.EqualFold(path.Ext(u.Path), ".zip") || len(raw) > 1024 {
@@ -152,7 +154,7 @@ func readZipSource(data []byte) ([]sourceFile, int, error) {
 				continue
 			}
 			if entry.UncompressedSize64 > uint64(remaining) {
-				return errors.New("Unpacked ZIP exceeds 64 MiB")
+				return fmt.Errorf(zipArchiveExpandedError, maxArchiveExpanded>>20)
 			}
 			contents, err := readZipEntry(entry)
 			if err != nil {
@@ -160,7 +162,7 @@ func readZipSource(data []byte) ([]sourceFile, int, error) {
 			}
 			remaining -= int64(len(contents))
 			if remaining < 0 {
-				return errors.New("Unpacked ZIP exceeds 64 MiB")
+				return fmt.Errorf(zipArchiveExpandedError, maxArchiveExpanded>>20)
 			}
 			name := prefix + entry.Name
 			if !nested && strings.EqualFold(path.Ext(name), ".zip") {

@@ -14,8 +14,7 @@ async function checkoutPage() {
 </div>
  <p>Every cover is printed in color. Hardcover books have the artwork printed directly on the cover, without a dust jacket.</p><div class="book-estimate" aria-live="polite"></div></fieldset>
  <fieldset id="delivery-address"><legend>3. Delivery address</legend><p>US delivery. Shipping options and your estimated total appear once you finish entering your address.</p><div class="checkout-fields shipping-fields"></div>
- <label>Delivery service <select name="shipping_level" disabled><option value="">Enter your address to see services</option></select></label>
- <p>We use this address to quote delivery and tax. Return here to update it before paying.</p></fieldset>
+ <label>Delivery service <select name="shipping_level" disabled><option value="">Enter your address to see services</option></select></label></fieldset>
  <button type="submit" hidden>Retry quote</button><p role="status" class="quote-status"></p>`;
  const choices=form.querySelector('.volume-choices');
  const volumes=job.printPageCounts?.length?job.printPageCounts.map((pages,i)=>({number:i+1,pages})):job.volumes||[];
@@ -122,9 +121,7 @@ async function checkoutPage() {
    el('p',result.atCost ? 'This quote includes printing, delivery, and a payment processing allowance. Stripe confirms the final tax and total before you pay.' : 'Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
    const checkout=el('form',undefined,summary);checkout.method='POST';checkout.action=API+'/repositories/'+encodeURIComponent(id)+'/checkout';const input=el('input',undefined,checkout);input.type='hidden';input.name='quote_id';input.value=result.quoteId;
    el('button','Continue to secure checkout',checkout);checkout.addEventListener('submit',event=>{if(!quote||Date.now()>=quote.expiresAt*1000){event.preventDefault();scheduleQuote(false);status.textContent='Refreshing your expired quote…'}});
-   const change=el('a','Change address',summary);change.href='#delivery-address';change.addEventListener('click',()=>form.elements.shipping_line1.focus());
-   el('p','Delivery service: '+service.selectedOptions[0].textContent,summary);
-   el('p','Quote valid for 15 minutes. No payment is taken until you confirm in Stripe.',summary);summary.hidden=false;status.textContent='Your quote is ready.';
+   summary.hidden=false;status.textContent='';
   }catch(error){if(sequence===quoteSequence){status.textContent=error.message;submit.hidden=false}}
  });
  scheduleQuote(true);

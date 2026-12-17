@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	maxArchiveBytes    = 32 << 20
-	maxArchiveExpanded = 64 << 20
-	maxRepositoryText  = 16 << 20
-	maxRepositoryPages = 32768
+	maxArchiveBytes            = 32 << 20
+	maxArchiveExpanded         = 128 << 20
+	maxRepositoryText          = 25 << 20
+	maxRepositoryPages         = 32768
+	githubArchiveExpandedError = "This GitHub repository archive exceeds the %d MiB limit after decompression. This limit applies before SourceBound selects files for the book, so changing edition settings won't reduce the archive size. Try a smaller repository or import a ZIP containing only the files you want to print."
 )
 
 var (
@@ -161,6 +162,9 @@ func readRepositoryArchive(body io.Reader) ([]sourceFile, int, error) {
 	skipped := 0
 	for {
 		header, err := archive.Next()
+		if expanded.N == 0 {
+			return nil, 0, fmt.Errorf(githubArchiveExpandedError, maxArchiveExpanded>>20)
+		}
 		if err == io.EOF {
 			break
 		}
@@ -177,7 +181,7 @@ func readRepositoryArchive(body io.Reader) ([]sourceFile, int, error) {
 			continue
 		}
 		if header.Size >= expanded.N {
-			return nil, 0, errors.New("unpacked GitHub archive exceeds 64 MiB")
+			return nil, 0, fmt.Errorf(githubArchiveExpandedError, maxArchiveExpanded>>20)
 		}
 		data := make([]byte, header.Size)
 		if _, err := io.ReadFull(archive, data); err != nil {
@@ -195,7 +199,7 @@ func readRepositoryArchive(body io.Reader) ([]sourceFile, int, error) {
 		return nil, 0, errors.New("GitHub archive exceeds 32 MiB")
 	}
 	if expanded.N == 0 {
-		return nil, 0, errors.New("unpacked GitHub archive exceeds 64 MiB")
+		return nil, 0, fmt.Errorf(githubArchiveExpandedError, maxArchiveExpanded>>20)
 	}
 	if err != nil {
 		return nil, 0, errors.New("could not verify the GitHub archive")

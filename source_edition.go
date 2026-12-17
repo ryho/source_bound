@@ -79,13 +79,13 @@ func selectEditionFiles(files []sourceFile, options editionOptions) ([]sourceFil
 			continue
 		}
 		total += len(file.data)
-		if total > maxRepositoryText {
-			return nil, omitted, fmt.Errorf("selected repository text exceeds %d MiB", maxRepositoryText>>20)
-		}
 		selected = append(selected, file)
 	}
 	if len(overrides) > 0 {
 		return nil, omitted, errors.New("one or more override paths were not found as printable text files")
+	}
+	if total > maxRepositoryText {
+		return nil, omitted, fmt.Errorf("The selected files contain %.2f MiB of printable text before page layout. The limit is %d MiB. Remove at least %d bytes of text by switching to Source Edition or listing files under Always exclude in the Source Edition settings.", float64(total)/(1<<20), maxRepositoryText>>20, total-maxRepositoryText)
 	}
 	if len(selected) == 0 {
 		return nil, omitted, errors.New("the selected edition contains no printable files")
