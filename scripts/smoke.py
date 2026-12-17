@@ -68,7 +68,11 @@ def verify_volumes(base, job):
             interior = pdf_details(base + volume["pdfUrl"], path)
             cover = pdf_details(root + "/cover.pdf", path)
             width = int(1242 + (print_pages / 444 + 0.06) * 72 + 0.5)
-            assert interior == (print_pages, 630.0, 810.0), interior
+            pdf_pages, pdf_width, pdf_height = interior
+            assert (pdf_width, pdf_height) == (630.0, 810.0), interior
+            assert 32 <= pdf_pages <= 800, interior
+            # Lulu pads the interior to a multiple of four during printing.
+            assert (pdf_pages + 3) // 4 * 4 == print_pages, (pdf_pages, print_pages)
             assert cover == (1, width, 810.0), cover
             print(f"Volume {number}: {print_pages} print pages, matching cover")
     return len(volumes)
