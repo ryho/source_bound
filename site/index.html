@@ -8,83 +8,103 @@
   <link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Source Bound</title>
+  <title>Source Bound | Recoverable books of source code</title>
+  <meta name="description" content="Turn a public GitHub repository or source ZIP into a book. Read the code offline, then recover and verify the original files from scans.">
+  <link rel="canonical" href="https://usesourcebound.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Source Bound | Source code can be a book">
+  <meta property="og:description" content="A printed copy of a software project you can read, share, and recover from scans.">
+  <meta property="og:url" content="https://usesourcebound.com/">
   <link rel="stylesheet" href="footer.css">
   <script src="config.js"></script>
   <script src="footer.js" defer></script>
   <script src="recover.js" defer></script>
   <script src="featured.js" defer></script>
-  <style>
-    :root { font-family: system-ui, sans-serif; color: #202722; background: #f3f1e9; }
-    body { max-width: 50rem; margin: 0 auto; padding: 3rem 1rem; }
-    h1 { font: 500 clamp(2.75rem, 8vw, 5.5rem)/1 Georgia, serif; color: #285442; }
-    header h1 { margin-bottom: .35rem; }
-    header p { margin-top: 0; }
-    #why-print h2 { margin-top: 0; }
-    form, section { background: #fcfbf6; border: 1px solid #d6d7c9; border-radius: .5rem; padding: 1.5rem; margin: 1rem 0; }
-    input, button { font: inherit; padding: .65rem; }
-    input { width: min(100%, 34rem); box-sizing: border-box; }
-    button { background: #285442; color: white; border: 0; border-radius: .3rem; cursor: pointer; }
-    button:disabled { opacity: .6; }
-    a { color: #285442; font-weight: 650; }
-    li { margin: .6rem 0; }
-    #featured-prints ul { padding-left: 1.25rem; }
-    #featured-prints li + li { margin-top: 1rem; }
-    #featured-prints p { margin: .25rem 0; }
-    #recover-form { background: transparent; border: 0; padding: 0; }
-    #recover-form label { display: block; margin: .75rem 0 .35rem; }
-    #recover-form button { display: block; margin-top: 1rem; }
-    .muted { color: #4e5b50; }
-    label[for="repository"] { display: block; margin-bottom: .65rem; }
-  </style>
+  <link rel="stylesheet" href="home.css">
 </head>
 <body>
-  <header>
-    <h1>Source Bound</h1>
-    <p>Turn source code repositories into printable, recoverable books.</p>
+  <header class="masthead">
+    <a class="wordmark" href="./">Source Bound</a>
+    <nav aria-label="Main navigation">
+      <a href="#featured-prints">Books</a>
+      <a href="#lookup">Make a book</a>
+      <a href="#book-recovery">Recover</a>
+      <a href="#why-print">About</a>
+    </nav>
   </header>
 
-  <section id="why-print" aria-labelledby="why-print-heading">
-    <h2 id="why-print-heading">Why print source code?</h2>
-    <blockquote>
-      <p>“Why publish an entire book (and a big one at that) comprised mainly of boring source code for a computer program? Well, there are some really good reasons. It concerns your civil liberties, and requires a bit of explaining, but it's actually quite an interesting story.”</p>
-      <footer>— Philip Zimmermann, <a href="https://philzimmermann.com/EN/essays/BookPreface.html">preface to <cite>PGP Source Code and Internals</cite></a></footer>
-    </blockquote>
-    <p>A professor once showed me a copy of <em>PGP Source Code and Internals</em>. MIT Press published it in 1995, when the U.S. restricted exports of encryption software and included it on the U.S. Munitions List. Zimmermann figured it would be harder to restrict a book people could find in a library or bookstore. And if you had the book, you could scan the pages and get the code back. <a href="https://philzimmermann.com/EN/essays/BookPreface.html">Zimmermann’s preface</a></p>
-    <p>I started Source Bound in 2020, when GitHub had taken down youtube-dl, a project to download video from YouTube, after a complaint from the recording industry. It eventually restored the project, but while it was gone, I kept coming back to the idea behind the PGP book. What would it take to make a copy of a project that I could keep on a shelf and turn back into source files later? <a href="https://github.blog/news-insights/policy-news-and-insights/standing-up-for-developers-youtube-dl-is-back/">GitHub on youtube-dl</a></p>
-    <p>This year's discussions around control of AI gave me a reason to finish Source Bound. The proposed TRACE Act brought me back to the question that got me started. Under the bill, platforms would have to collect identifying information before letting people download “certain artificial intelligence models, agents, and tools”. I suspect this is just the beginning of a bigger conversation about how much control we’ll have over the AI we use, and how much will rest with a handful of companies and institutions. <a href="https://www.govinfo.gov/content/pkg/BILLS-119hr11301ih/html/BILLS-119hr11301ih.htm">TRACE Act proposal</a></p>
-    <p>Source Bound is what came out of that first attempt in 2020. Give it a snapshot of a software project and it turns it into a book you can read offline, write in, and scan when you want to work with that version of the code again.</p>
-    <p>For more details, see the <a href="faq.html">full FAQ</a>.</p>
-  </section>
+  <main>
+    <div class="hero">
+      <h1>Source code can be a book.</h1>
+      <p>What happens when the place that hosts a software project disappears? Source Bound puts a version of the code on paper, where anyone with a copy can read it and recover the printed files.</p>
+      <p class="hero-links"><a class="primary-link" href="#recovery-demo">See how a file comes back</a><a href="#featured-prints">Browse the books</a></p>
+    </div>
 
-  <form id="lookup">
-    <h2>Ready to Print?</h2>
-    <label for="repository">Start by looking up your code by GitHub or ZIP link.</label>
-    <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
-    <button>Look up repository</button>
-    <p id="status" class="muted" role="status"></p>
-  </form>
+    <section id="recovery-demo" class="panel demo" aria-labelledby="demo-heading">
+      <div>
+        <h2 id="demo-heading">From page back to file</h2>
+        <p>See the round trip in a five-page sample. Source Bound reads three page images, checks the recovered file against the checksum printed in the book, and gives you a ZIP.</p>
+        <p class="demo-actions">
+          <button id="recover-sample" type="button" aria-describedby="recover-status">Recover sample file</button>
+          <a href="sample/recovery-sample.pdf">Read the sample PDF</a>
+        </p>
+        <div id="sample-result">
+          <p id="recover-status" role="status"></p>
+          <a download="recovered.zip" hidden>Download recovered ZIP</a>
+        </div>
+        <p class="muted">The demo uses images rendered from the PDF. To try it on paper, print pages 3–5 at actual size and scan them at 300 DPI in grayscale.</p>
+      </div>
+      <figure>
+        <img src="sample/05-source.png" width="2550" height="3300" alt="Printed source page for examples/greeting.go">
+        <figcaption>Source listing · page 5</figcaption>
+      </figure>
+    </section>
 
-  <section id="featured-prints" hidden aria-labelledby="featured-heading">
-    <h2 id="featured-heading">Featured prints</h2>
-    <ul></ul>
-  </section>
+    <section id="featured-prints" aria-labelledby="featured-heading">
+      <h2 id="featured-heading">Featured books</h2>
+      <p id="featured-status" class="muted" role="status">Loading featured books…</p>
+      <ul></ul>
+    </section>
 
-  <section id="book-recovery" aria-labelledby="recover-heading">
-    <h2 id="recover-heading">Recover files from a printed book</h2>
-    <p>Scan full pages upright at 300 DPI in grayscale and save as PNG or JPEG. Put the calibration page first, then the table of contents pages in printed order, then all pages of the files you want to recover. Number the scan filenames in that order before selecting them.</p>
-    <form id="recover-form">
-      <label for="scan-file">Scan images (up to 10 files and 4 MiB total)</label>
-      <input id="scan-file" name="scans" type="file" accept="image/png,image/jpeg" multiple required>
-      <button type="submit">Recover ZIP</button>
-      <p id="recover-status" role="status" aria-live="polite"></p>
-      <a id="recover-download" download="recovered.zip" hidden>Download ZIP</a>
+    <section id="why-print" class="panel story" aria-labelledby="why-print-heading">
+      <h2 id="why-print-heading">Why print source code?</h2>
+      <blockquote>
+        <p>“Why publish an entire book (and a big one at that) comprised mainly of boring source code for a computer program?”</p>
+        <footer>Philip Zimmermann, <a href="https://philzimmermann.com/EN/essays/BookPreface.html">preface to <cite>PGP Source Code and Internals</cite></a></footer>
+      </blockquote>
+      <p>A professor once showed me a copy of <em>PGP Source Code and Internals</em>. MIT Press published it in 1995, during a U.S. investigation into how the encryption software spread overseas. Zimmermann wanted the code to be available as a book people could find in a library or bookstore, then scan back into software.</p>
+      <p>I started Source Bound in 2020 after GitHub took down youtube-dl following a complaint from the recording industry. GitHub restored the project, but the question stuck with me. What would it take to keep a version of a software project on a shelf and recover its source files years later? <a href="https://github.blog/news-insights/policy-news-and-insights/standing-up-for-developers-youtube-dl-is-back/">GitHub on youtube-dl</a></p>
+      <p>The debate over who can access AI brought me back to the project in 2026. In December, lawmakers introduced the TRACE Act, which would require certain platforms to collect registration information for uploads and downloads of covered models, agents, and tools. The proposal ties coverage to a defined foreign-entity connection and sets further criteria for foundation models. <a href="https://www.govinfo.gov/app/details/BILLS-119hr11301ih">Read the introduced bill</a></p>
+      <p>Source Bound is my answer to that original question. Each book gives you a specific version of the selected source files, with the information you need to verify the bytes when you scan them back. <a href="faq.html">Read the FAQ</a></p>
+    </section>
+
+    <form id="lookup" class="panel">
+      <h2>Make a book</h2>
+      <label for="repository">Public GitHub repository or direct HTTPS ZIP link</label>
+      <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
+      <button>Look up repository</button>
+      <p class="muted">Generate PDFs from a specific version. You can order a printed copy of an approved edition.</p>
+      <p id="status" class="muted" role="status"></p>
     </form>
-    <h3>Recover larger files with the command line</h3>
-    <p>Get the <a href="https://github.com/ryho/source_bound#build-the-recovery-cli">Source Bound CLI source code and build instructions on GitHub</a>.</p>
-    <p>Pass the calibration and contents scans first, followed by the source scans. Include every page of each file, even when it spans volumes.</p>
-    <pre style="overflow-x:auto"><code>sourcebound recover-book --zip recovered.zip calibration.png contents.png scan-1.png scan-2.png</code></pre>
-  </section>
+
+    <section id="book-recovery" class="panel" aria-labelledby="recover-heading">
+      <h2 id="recover-heading">Recover files from a printed book</h2>
+      <p>Scan full pages upright at 300 DPI in grayscale and save as PNG or JPEG. The web tool sends the scans to Source Bound for recovery. Put the calibration page first, then the table of contents pages in printed order, then all pages of the files you want to recover. Number the scan filenames in that order before selecting them.</p>
+      <form id="recover-form">
+        <label for="scan-file">Scan images (up to 10 files and 4 MiB total)</label>
+        <input id="scan-file" name="scans" type="file" accept="image/png,image/jpeg" multiple required>
+        <button type="submit">Recover ZIP</button>
+        <div id="upload-result">
+          <p role="status"></p>
+          <a download="recovered.zip" hidden>Download recovered ZIP</a>
+        </div>
+      </form>
+      <h3>Recover larger files with the command line</h3>
+      <p>Get the <a href="https://github.com/ryho/source_bound#build-the-recovery-cli">Source Bound CLI source code and build instructions on GitHub</a>.</p>
+      <p>Pass the calibration and contents scans first, followed by the source scans. Include every page of each file, even when it spans volumes.</p>
+      <pre><code>sourcebound recover-book --zip recovered.zip calibration.png contents.png scan-1.png scan-2.png</code></pre>
+    </section>
+  </main>
 
   <script>
     // Set window.SOURCEBOUND_API before this script if the API is hosted elsewhere.

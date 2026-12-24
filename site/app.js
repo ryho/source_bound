@@ -92,7 +92,7 @@ async function snapshot(){
  if(job.licenseReviewRequired)el('h2','License review needed before downloads');
  else if(job.status !== 'ready' || !hasDownloads)el('h2',status[job.status] || 'Queued');
  if(job.status==='queued'||job.status==='running')el('p',job.status==='queued'?'Your snapshot is in the queue. This page will update automatically when PDF generation starts.':'We’re formatting the selected files into print-ready volumes. This page will update automatically when they’re ready.');
- if(job.status==='ready'&&hasDownloads&&!job.licenseReviewRequired){const ready=el('p','Ready to print. This edition is approved for download and ordering.');ready.className='ready-status';}
+ if(job.status==='ready'&&hasDownloads&&!job.licenseReviewRequired){const ready=el('p',job.checkoutAvailable?'Ready to print. This edition is available to download and order.':'This edition is available to download.');ready.className='ready-status';}
  if(job.error)el('p',job.error);
  const editionInfo=el('section');editionInfo.className='edition-info';el('h2','About this edition',editionInfo);
  if(job.commitSha){const archive=new URL(job.repositoryUrl).pathname.toLowerCase().endsWith('.zip');const version=el('p',undefined,editionInfo);version.className='edition-version';version.append(archive?'Archive checksum ':'Code version ');commitBadge(job.commitSha,version);if(!archive){const match=job.repositoryUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/i);if(match){version.append(' · ');const commitLink=link('View commit on GitHub',`https://github.com/${match[1]}/commit/${job.commitSha}`,version);commitLink.target='_blank';commitLink.rel='noopener noreferrer'}}}
@@ -106,19 +106,19 @@ async function snapshot(){
   }
  }
  if(hasDownloads){
-  const downloads=el('section');downloads.className='pdf-downloads';el('h2','Review the PDFs',downloads);el('p','Open the interior and cover PDFs to check that they look right for printing before you order. Each PDF opens in a new tab.',downloads);
-  const list=el('ul');
-  list.className='volume-downloads';downloads.append(list);
+  const downloads=el('section');downloads.className='pdf-downloads';el('h2','Review the PDFs',downloads);el('p','The interior contains the source listings, contents, and recovery instructions. Each PDF opens in a new tab.',downloads);
+  const list=el('ul',undefined,downloads);
+  list.className='volume-downloads';
   for(let number=1;number<=job.printFileCount;number++){
    const pages=job.printPageCounts?.[number-1];
    const row=el('li',`Volume ${number}${pages ? ' · '+pages+' pages' : ''} · `,list);
    const base=`${API}/repositories/${encodeURIComponent(id)}/print-files/${number}`;
-   const interior=link('View interior PDF',base+'/interior.pdf',row);interior.target='_blank';interior.rel='noopener noreferrer';
+   const interior=link('View interior PDF',base+'/interior.pdf',row);interior.setAttribute('aria-label',`View volume ${number} interior PDF`);interior.target='_blank';interior.rel='noopener noreferrer';
    row.append(' · ');
-   const cover=link('View cover PDF',base+'/cover.pdf',row);cover.target='_blank';cover.rel='noopener noreferrer';
+   const cover=link('View cover PDF',base+'/cover.pdf',row);cover.setAttribute('aria-label',`View volume ${number} cover PDF`);cover.target='_blank';cover.rel='noopener noreferrer';
   }
  }
- if(job.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','After reviewing the PDFs above, choose your volumes, printing options, and delivery service. Review a current price before payment.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}
+ if(job.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','Choose your volumes and print options, then review your price. Printed orders ship to U.S. addresses.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}
  if(job.omittedFiles?.length){const details=el('details');el('summary',`${job.omittedFiles.length} omitted files`,details);for(const file of job.omittedFiles)el('p',file,details)}
  if(job.status==='queued'||job.status==='running')setTimeout(()=>snapshot().catch(error=>el('p',error.message)),3000);
 }

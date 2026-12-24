@@ -1,30 +1,42 @@
 (async () => {
   const section = document.querySelector('#featured-prints');
   if (!section) return;
+  const status = section.querySelector('#featured-status');
 
   const base = window.SOURCEBOUND_API || (location.protocol === 'file:' ? 'http://127.0.0.1:8098' : location.origin);
   try {
     const response = await fetch(base.replace(/\/$/, '') + '/v1/featured');
-    if (!response.ok) return;
+    if (!response.ok) throw new Error('Could not load featured books');
     const prints = await response.json();
-    if (!prints.length) return;
+    if (!prints.length) {
+      status.textContent = 'No featured books are available right now.';
+      return;
+    }
 
     const list = section.querySelector('ul');
     for (const print of prints) {
       const item = document.createElement('li');
       const snapshotLink = document.createElement('a');
       snapshotLink.href = 'snapshot.html?' + new URLSearchParams({id: print.id});
-      snapshotLink.textContent = print.title || print.repository;
+      const title = print.title || print.repository;
+      snapshotLink.textContent = title;
+      const heading = document.createElement('h3');
+      heading.append(snapshotLink);
 
       const repositoryLink = document.createElement('a');
       repositoryLink.href = 'repository.html?' + new URLSearchParams({url: print.repositoryUrl});
       repositoryLink.textContent = 'Repository and print history';
+      repositoryLink.setAttribute('aria-label', 'Repository and print history for ' + title);
+      const links = document.createElement('p');
+      links.className = 'book-links';
+      links.append(repositoryLink);
 
       const details = document.createElement('p');
       details.textContent = `${print.edition} · ${print.volumes} ${print.volumes === 1 ? 'volume' : 'volumes'}`;
-      item.append(snapshotLink);
+      item.append(heading);
       if (print.subtitle) {
         const subtitle = document.createElement('p');
+        subtitle.className = 'muted';
         subtitle.textContent = print.subtitle;
         item.append(subtitle);
       }
@@ -33,11 +45,11 @@
         description.textContent = print.description;
         item.append(description);
       }
-      item.append(details, repositoryLink);
+      item.append(details, links);
       list.append(item);
     }
-    section.hidden = false;
+    status.textContent = '';
   } catch {
-    // The repository and recovery forms remain usable if featured prints are unavailable.
+    status.textContent = 'Featured books are temporarily unavailable. You can still try the recovery demo.';
   }
 })();

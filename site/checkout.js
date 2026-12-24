@@ -13,7 +13,7 @@ async function checkoutPage() {
  <label>Cover finish <select name="finish"><option value="matte">Matte</option><option value="gloss">Gloss</option></select></label>
 </div>
  <p>Every cover is printed in color. Hardcover books have the artwork printed directly on the cover, without a dust jacket.</p><div class="book-estimate" aria-live="polite"></div></fieldset>
- <fieldset id="delivery-address"><legend>3. Delivery address</legend><p>US delivery. Shipping options and your estimated total appear once you finish entering your address.</p><div class="checkout-fields shipping-fields"></div>
+ <fieldset id="delivery-address"><legend>3. Delivery address</legend><p>U.S. delivery. When these fields are complete, Source Bound uses your delivery details to request shipping and tax estimates. Lulu prints and ships the books. Payment takes place on Stripe.</p><div class="checkout-fields shipping-fields"></div>
  <label>Delivery service <select name="shipping_level" disabled><option value="">Enter your address to see services</option></select></label></fieldset>
  <button type="submit" hidden>Retry quote</button><p role="status" class="quote-status"></p>`;
  const choices=form.querySelector('.volume-choices');
@@ -27,7 +27,7 @@ async function checkoutPage() {
  let quote, estimateSelection, estimateTimer, estimateRequest;
  const selectionKey=()=>[...choices.querySelectorAll('input:checked')].map(input=>input.value).join(',')+'|'+form.elements.copies.value+'|'+form.elements.binding.value+'|'+form.elements.finish.value;
  const estimate=form.querySelector('.book-estimate');
- function invalidate(){scheduleBookEstimate();quote=undefined;summary.hidden=true;const selected=[...form.querySelectorAll('[name=volume]:checked')].length,copies=Number(form.elements.copies.value)||1;form.querySelector('.book-count').textContent=`${selected} selected volume${selected===1?'':'s'} × ${copies} ${copies===1?'copy':'copies'} = ${selected*copies} books`;status.textContent=''}
+ function invalidate(){scheduleBookEstimate();quote=undefined;summary.hidden=true;const selected=[...form.querySelectorAll('[name=volume]:checked')].length,copies=Number(form.elements.copies.value)||1;form.querySelector('.book-count').textContent=`${selected} selected volume${selected===1?'':'s'} × ${copies} ${copies===1?'copy':'copies'} = ${selected*copies} ${selected*copies===1?'book':'books'}`;status.textContent=''}
  function resetShipping(){const service=form.elements.shipping_level;service.disabled=true;service.replaceChildren(new Option('Enter your address to see services',''))}
  let quoteSequence=0, quoteTimer;
  function scheduleQuote(resetRates){
