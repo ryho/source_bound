@@ -31,7 +31,7 @@ for storage and integration test details.
 
 ## Generate a book
 
-1. Enter a public GitHub repository URL or a direct HTTPS ZIP URL.
+1. Enter a public GitHub repository URL or a direct ZIP file URL.
 2. On the repository page, pick **Source Edition** for source code and
    essential documentation, or **Full Repository** for all printable files.
    Source Edition supports path overrides.

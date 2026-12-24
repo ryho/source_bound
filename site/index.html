@@ -29,16 +29,40 @@
       <a href="#featured-prints">Books</a>
       <a href="#lookup">Make a book</a>
       <a href="#book-recovery">Recover</a>
-      <a href="#why-print">About</a>
+      <a href="faq.html">FAQ</a>
     </nav>
   </header>
 
   <main>
     <div class="hero">
       <h1>Source code can be a book.</h1>
-      <p>What happens when the place that hosts a software project disappears? Source Bound puts a version of the code on paper, where anyone with a copy can read it and recover the printed files.</p>
-      <p class="hero-links"><a class="primary-link" href="#recovery-demo">See how a file comes back</a><a href="#featured-prints">Browse the books</a></p>
+      <p>What happens when the government attempts to make a software project disappear? Source Bound puts the code on paper, where First Amendment protections apply, and anyone can recover the source.</p>
+      <p class="hero-links"><a class="primary-link" href="#recovery-demo">Test book recovery</a><a href="#featured-prints">Browse the books</a></p>
     </div>
+
+    <section id="why-print" class="panel story" aria-labelledby="why-print-heading">
+      <h2 id="why-print-heading">Why print source code right now?</h2>
+      <p>Proposed laws like the <strong><a href="https://www.govinfo.gov/app/details/BILLS-119hr11301ih">TRACE Act (H.R. 11301)</a></strong> would force platforms like GitHub and Hugging Face to check uploader IDs and put downloaders on a registry just to share open-source AI models and tools. Alongside drafts like the <strong>SAFE AI Act</strong>, which would require government review before release and ban unapproved open-weight models, the pattern is clear: <strong>software distribution is moving toward tracking, permission, and takedown.</strong></p>
+      <p>Today it’s ID checks and a registry. Tomorrow it’s government permission to publish or bankrupting fines for keeping the wrong repo online. The famously chatty AI giants are suspiciously silent on these specific bills—even as they keep calling for federal regulation in general. They trained these systems on our code, our writing, and our data. Now, through compliance walls, audits, and registries, they want to be the only ones allowed to distribute them. That isn’t safety. It’s pulling up the ladder.</p>
+      <p><strong>We have been here before.</strong> In the 1990s, when the US government labeled the encryption library <strong>PGP</strong> a weapon and banned publishing it online, Phil Zimmermann and MIT Press printed the entire source code into a book, <em>PGP Source Code and Internals</em>, because ink on paper carried First Amendment protections the government wouldn't grant to bits on a wire. People could ship it, read it, and type it back in. <a href="https://philzimmermann.com/EN/essays/BookPreface.html">Read Zimmermann’s preface</a></p>
+      <p>The courts have already recognized that code is speech, and AI tooling and models deserve the same protection. No politician wants to be seen advocating for registries or bans on printed books. Source Bound prints those repositories to assert our First Amendment rights and our right to share software untracked and unrestricted. Feed it a repo to get a print-ready book you can hold offline, pass to someone else, and scan back into working files whenever you need it.</p>
+      <p><a href="faq.html">Read the FAQ</a></p>
+    </section>
+
+    <section id="featured-prints" aria-labelledby="featured-heading">
+      <h2 id="featured-heading">Featured books</h2>
+      <p id="featured-status" class="muted" role="status">Loading featured books…</p>
+      <ul></ul>
+    </section>
+
+    <form id="lookup" class="panel">
+      <h2>Make a book</h2>
+      <label for="repository">Public GitHub repository or direct ZIP file link</label>
+      <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
+      <button>Look up repository</button>
+      <p class="muted">Generate PDFs from a specific version. You can order a printed copy of an approved edition.</p>
+      <p id="status" class="muted" role="status"></p>
+    </form>
 
     <section id="recovery-demo" class="panel demo" aria-labelledby="demo-heading">
       <div>
@@ -59,33 +83,6 @@
         <figcaption>Source listing · page 5</figcaption>
       </figure>
     </section>
-
-    <section id="featured-prints" aria-labelledby="featured-heading">
-      <h2 id="featured-heading">Featured books</h2>
-      <p id="featured-status" class="muted" role="status">Loading featured books…</p>
-      <ul></ul>
-    </section>
-
-    <section id="why-print" class="panel story" aria-labelledby="why-print-heading">
-      <h2 id="why-print-heading">Why print source code?</h2>
-      <blockquote>
-        <p>“Why publish an entire book (and a big one at that) comprised mainly of boring source code for a computer program?”</p>
-        <footer>Philip Zimmermann, <a href="https://philzimmermann.com/EN/essays/BookPreface.html">preface to <cite>PGP Source Code and Internals</cite></a></footer>
-      </blockquote>
-      <p>A professor once showed me a copy of <em>PGP Source Code and Internals</em>. MIT Press published it in 1995, during a U.S. investigation into how the encryption software spread overseas. Zimmermann wanted the code to be available as a book people could find in a library or bookstore, then scan back into software.</p>
-      <p>I started Source Bound in 2020 after GitHub took down youtube-dl following a complaint from the recording industry. GitHub restored the project, but the question stuck with me. What would it take to keep a version of a software project on a shelf and recover its source files years later? <a href="https://github.blog/news-insights/policy-news-and-insights/standing-up-for-developers-youtube-dl-is-back/">GitHub on youtube-dl</a></p>
-      <p>The debate over who can access AI brought me back to the project in 2026. In December, lawmakers introduced the TRACE Act, which would require certain platforms to collect registration information for uploads and downloads of covered models, agents, and tools. The proposal ties coverage to a defined foreign-entity connection and sets further criteria for foundation models. <a href="https://www.govinfo.gov/app/details/BILLS-119hr11301ih">Read the introduced bill</a></p>
-      <p>Source Bound is my answer to that original question. Each book gives you a specific version of the selected source files, with the information you need to verify the bytes when you scan them back. <a href="faq.html">Read the FAQ</a></p>
-    </section>
-
-    <form id="lookup" class="panel">
-      <h2>Make a book</h2>
-      <label for="repository">Public GitHub repository or direct HTTPS ZIP link</label>
-      <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
-      <button>Look up repository</button>
-      <p class="muted">Generate PDFs from a specific version. You can order a printed copy of an approved edition.</p>
-      <p id="status" class="muted" role="status"></p>
-    </form>
 
     <section id="book-recovery" class="panel" aria-labelledby="recover-heading">
       <h2 id="recover-heading">Recover files from a printed book</h2>
