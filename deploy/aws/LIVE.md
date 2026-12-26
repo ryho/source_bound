@@ -36,50 +36,51 @@ point-in-time recovery enabled.
    `/sourcebound/live/credentials`. It does not place print jobs or enable
    checkout. Use a separate live admin password of at least 20 characters.
 
-## Order review emails
+## Deploy the existing live stack
 
-Set the recipient and deploy the notification configuration:
+Run one of these from the repository root using the production deploy profile.
 
 ```sh
-ORDER_REVIEW_EMAIL=you@example.com ./deploy_live.sh configure-review
+AWS_PROFILE=sourcebound ./deploy.sh production
+AWS_PROFILE=sourcebound ./deploy.sh production --static
 ```
 
-Confirm the AWS SNS subscription using the email sent by AWS. Paid orders
-that enter `needs_review` generate an email with the reason and the admin
+The first command updates the service and publishes the site. The second
+publishes only the site. Both check the AWS account, stack and payment mode.
+A full deploy enables rollback and publishes even when SAM finds no changes.
+
+## Change production settings
+
+See the [SAM parameter reference](SERVERLESS.md#sam-parameter-overrides) for all keys, defaults and allowed values.
+
+Edit `parameter_overrides` under `[production.deploy.parameters]` in
+`deploy/aws/samconfig.toml`, keeping `PaymentMode=live`. Append space-separated
+`Key=value` pairs and run a full production deployment. Omitted parameters
+retain their deployed values. Removing an override alone will not revert it.
+Keep credentials and private email addresses out of version control. Use a
+local uncommitted override for private recipients and remove it after deployment.
+Infrastructure changes may require additional permissions beyond routine deploys.
+
+- For a domain change, set `PublicURL`, `CustomDomainName` and `CertificateArn` together.
+- For admin access, provision the encrypted bundle first, then set
+  `LiveSecretsParameter=/sourcebound/live/credentials EnableAdmin=true`.
+- Only add `EnablePayments=true` once live billing, credentials and the webhook
+  are ready. Verify the webhook and obtain a quote before placing an explicitly
+  approved live order. Use staging for test payments.
+
+## Notifications
+
+Set `OrderReviewEmail` for paid orders needing review and `ContactEmail` for
+contact form submissions. Confirm each new subscription through the email
+from AWS SNS. Check the contact form after confirmation.
+
+Paid orders that enter `needs_review` generate an email with the reason and the admin
 orders link. The worker retries failed publishes, and the scheduled refresh
 also checks for pending notifications. Emails exclude customer addresses and
 payment details. SNS delivery is at least once, so a duplicate is possible.
 Orders already in review before this change may need to be updated before they
 appear in the review notification index.
 
-## Publish or enable checkout
-
-Use `./deploy_live.sh publish` to publish static files to the live website
-bucket. For backend code changes that do not alter stack settings, use
-`./deploy_live.sh deploy-service`; it builds and deploys the Lambda while
-preserving the live stack's current parameters, then publishes the site. When
-the production credentials, billing, and webhook are ready,
-`./deploy_live.sh enable-payments` enables live checkout and admin access.
-It builds and deploys the backend, publishes the site, and invalidates
-CloudFront. Use the sandbox stack for test payments.
-
-After activation, verify the live webhook configuration and obtain a price
-quote before placing an explicitly approved live order. The sandbox smoke test
-uses a Stripe test key and is intended for the sandbox stack.
-
-
-## Contact inbox
-
-Configure delivery to your private inbox:
-
-```sh
-CONTACT_EMAIL=you@example.com ./deploy_live.sh configure-contact
-```
-
-Confirm the AWS SNS subscription in your inbox and run
-`./deploy_live.sh publish`. Send a message from the site to verify delivery.
-The form collects a reply email, a message, and an
-optional order reference. The recipient address is kept in the SNS subscription.
-The API drops submissions with the hidden spam field filled in and limits
-accepted submissions to three per source per UTC hour and 30 per UTC day across
-the site. Reply from an alias if you want your personal address to stay private.
+The contact form drops submissions with the hidden spam field filled in and
+limits accepted submissions to three per source per UTC hour and 30 per site
+per UTC day. The recipient address stays in the SNS subscription.

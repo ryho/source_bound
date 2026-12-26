@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,13 +55,29 @@ func renderLicensePage(w http.ResponseWriter, name string, data any) {
 	}
 }
 
+func featuredLabel(selection, snapshot storedRecord) string {
+	if !slices.Contains(selection.FeaturedIDs, snapshot.ID) {
+		return ""
+	}
+	if !featuredFromSnapshot(snapshot).Available {
+		return "Featured · hidden"
+	}
+	return "Featured"
+}
+
 func (jobs *repositoryJobs) licensesHTTP(w http.ResponseWriter, r *http.Request) {
 	rows, err := jobs.store.list(r.Context(), "snapshot")
 	if err != nil {
 		writeJobError(w, err)
 		return
 	}
+	selection, err := jobs.featuredSettings(r.Context())
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
 	type review struct {
+		Featured                              string
 		ID, Repository, SHA, License, Message string
 		Approved, Deleting                    bool
 	}
@@ -69,7 +86,7 @@ func (jobs *repositoryJobs) licensesHTTP(w http.ResponseWriter, r *http.Request)
 		record := rows[i]
 		if record.Status == "ready" || record.Status == snapshotDeleting {
 			job := jobFromRecord(record)
-			snapshots = append(snapshots, review{record.ID, record.Repository, record.SHA, record.License.ID, job.licenseMessage(true), job.canDistribute(true), record.Status == snapshotDeleting})
+			snapshots = append(snapshots, review{featuredLabel(selection, record), record.ID, record.Repository, record.SHA, record.License.ID, job.licenseMessage(true), job.canDistribute(true), record.Status == snapshotDeleting})
 		}
 	}
 	renderLicensePage(w, "license-list", snapshots)
@@ -118,13 +135,19 @@ func (jobs *repositoryJobs) licenseReviewFiles(ctx context.Context, job reposito
 }
 
 func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Request) {
-	job, err := jobs.find(r.Context(), r.PathValue("id"))
+	record, err := jobs.store.get(r.Context(), "snapshot", r.PathValue("id"))
 	if err != nil {
 		writeJobError(w, err)
 		return
 	}
+	job := jobFromRecord(record)
 	if job.status != "ready" && job.status != snapshotDeleting {
 		writeJobError(w, errNotFound)
+		return
+	}
+	selection, err := jobs.featuredSettings(r.Context())
+	if err != nil {
+		writeJobError(w, err)
 		return
 	}
 	reviewURL := "/admin/licenses/" + job.id
@@ -140,12 +163,13 @@ func (jobs *repositoryJobs) licenseReviewHTTP(w http.ResponseWriter, r *http.Req
 		source = "https://github.com/" + job.repository + "/tree/" + job.commitSHA
 	}
 	renderLicensePage(w, "license-review", struct {
+		Featured                                                            string
 		Repository, Snapshot, SourceURL, ReviewURL, License, Message, SHA   string
 		Evidence, Files                                                     []string
 		LicenseFiles                                                        []licenseReviewFile
 		CanApprove, CanRebuild, Archive, AtCost, ReviewAtCostOnly, Deleting bool
 		ReviewBasis, ApprovalToken, PricingToken, DeleteToken, RebuildToken string
-	}{job.repository, snapshotPageURL(job.id), source, reviewURL, job.license.ID, job.licenseMessage(true), job.commitSHA,
+	}{featuredLabel(selection, record), job.repository, snapshotPageURL(job.id), source, reviewURL, job.license.ID, job.licenseMessage(true), job.commitSHA,
 		job.license.Evidence, files, jobs.licenseReviewFiles(r.Context(), job), !job.canDistribute(true) && job.printFileCount > 0, job.status == "ready", archive, job.atCost, job.reviewAtCostOnly, job.status == snapshotDeleting, job.reviewBasis, jobs.adminReviewToken(reviewURL), jobs.adminReviewToken(reviewURL + "/pricing"), jobs.adminReviewToken(reviewURL + "/delete"), jobs.adminReviewToken(reviewURL + "/rebuild")})
 }
 

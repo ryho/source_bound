@@ -34,6 +34,7 @@ var (
 )
 
 type repositoryEdition struct {
+	coverColor   string
 	repository   string
 	branch       string
 	sha          string

@@ -11,15 +11,22 @@ import (
 )
 
 type editionOptions struct {
-	Mode    string   `json:"mode"`
-	Include []string `json:"include,omitempty"`
-	Exclude []string `json:"exclude,omitempty"`
+	CoverColor string   `json:"coverColor,omitempty"`
+	Mode       string   `json:"mode"`
+	Include    []string `json:"include,omitempty"`
+	Exclude    []string `json:"exclude,omitempty"`
 }
 
 const sourceEdition = "source"
 const fullEdition = "full"
 
 func (options *editionOptions) validate() error {
+	if options.CoverColor == "" {
+		options.CoverColor = defaultCoverColor
+	}
+	if _, ok := coverColors[options.CoverColor]; !ok {
+		return errors.New("unknown cover color")
+	}
 	if options.Mode == "" {
 		options.Mode = sourceEdition
 	}

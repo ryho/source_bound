@@ -9,9 +9,9 @@ import (
 )
 
 type historyPrint struct {
-	URL, Status, Date, Timestamp, SHA, Branch, Edition, LicenseLabel string
-	Volumes                                                          int
-	LicenseReviewRequired                                            bool
+	URL, Status, Date, Timestamp, SHA, Branch, Edition, CoverColor, LicenseLabel string
+	Volumes                                                                      int
+	LicenseReviewRequired                                                        bool
 }
 
 func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, error) {
@@ -33,7 +33,7 @@ func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, erro
 		data.Prints = append(data.Prints, historyPrint{
 			URL: snapshotPageURL(r.ID), Status: r.Status,
 			Date: humanTimestamp(date), Timestamp: date.Format(time.RFC3339),
-			SHA: r.SHA, Branch: r.Branch, Edition: r.Options.Mode, Volumes: len(r.PrintPages),
+			SHA: r.SHA, Branch: r.Branch, Edition: r.Options.Mode, CoverColor: r.Options.CoverColor, Volumes: len(r.PrintPages),
 			LicenseLabel:          job.licenseMessage(jobs.enforceLicense),
 			LicenseReviewRequired: r.Status == "ready" && !job.canDistribute(jobs.enforceLicense),
 		})

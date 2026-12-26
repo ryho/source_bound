@@ -10,18 +10,97 @@ Lambda checks active Lulu orders every 30 minutes. No permanent worker polls
 the database in this deployment.
 
 The renderer currently has a 60-second processing limit. The worker has 2 GB of
-memory and a 120-second invocation timeout. Concurrency reservations default to
-omitted so accounts with small Lambda quotas can deploy. WorkerConcurrency=0 and
-RefreshConcurrency=0 mean omit the reservation property; they never set a Lambda
-function's reserved concurrency to zero, which would disable invocations.
-After the regional quota permits it, WorkerConcurrency=2 and RefreshConcurrency=1
-restore the intended per-function caps. Without reservations, functions share
-the account's unreserved concurrency; there is no two-worker global cap.
-A
-CloudWatch alarm flags worker events sent to the failure queue. Inspect that
+memory and a 120-second invocation timeout. The [concurrency settings](#lambda-concurrency)
+default to shared capacity. A CloudWatch alarm flags worker events sent to the failure queue. Inspect that
 queue and the worker logs if a job stays queued or running. After fixing a
 failure, requeue the snapshot through a new print run; reconcile ambiguous
 Lulu submissions through the protected admin page before taking further action.
+
+## SAM parameter overrides
+
+[`samconfig.toml`](samconfig.toml) supplies space-separated `Key=value` pairs to the
+[CloudFormation template](serverless.yml). Run `./deploy.sh staging` or
+`./deploy.sh production` from the repository root to apply the corresponding
+`parameter_overrides` line. The `--static` option skips SAM and cannot apply
+parameter changes.
+
+- **Staging** targets `sourcebound`. The checked-in overrides enable sandbox
+  checkout and admin access, select the sandbox credential bundle and public
+  URL, leave both concurrency reservations unset, and set the processing
+  reserve to 290 basis points.
+- **Production** targets `sourcebound-live`. The file explicitly sets only
+  `PaymentMode=live`. On an existing stack, omitted parameters keep their
+  deployed values. Removing a pair from the line does not reset it. To revert
+  a setting, explicitly deploy the desired value. See [production settings](LIVE.md#change-production-settings).
+
+The defaults below apply when creating a stack. They do not describe the
+current production configuration. To inspect one deployed value, replace
+`WorkerConcurrency` with the desired nonsecret key and use the appropriate
+stack name.
+
+```sh
+aws cloudformation describe-stacks --region us-east-1 --stack-name sourcebound-live \
+  --query "Stacks[0].Parameters[?ParameterKey=='WorkerConcurrency'].ParameterValue" \
+  --output text
+```
+
+### Checkout, access and pricing
+
+| Parameter | Template default | Values and effect |
+| --- | --- | --- |
+| `PaymentMode` | `sandbox` | Use `sandbox` for Stripe test mode and Lulu sandbox, or `live` for production. Mode alone does not enable checkout. |
+| `EnablePayments` | `false` | Set to `true` to enable Stripe checkout and Lulu fulfillment after configuring credentials and the webhook for that mode. |
+| `EnableAdmin` | `false` | Set to `true` to enable protected admin pages. Supply an admin password of at least 20 characters. |
+| `PrintMarginCents` | `500` | 0–100000 cents per physical book. At the default, two copies of a three-volume set add $30 in margin. At-cost pricing omits the margin. |
+| `PaymentReserveBPS` | `290` | 0–2500 basis points. The quote accounts for a percentage of the final price (290 means 2.9%) plus a fixed $0.30 per order. Setting this to zero leaves the fixed amount in place. |
+
+### Lambda concurrency
+
+| Parameter | Template default | Values and effect |
+| --- | --- | --- |
+| `WorkerConcurrency` | `0` | 0–100. Applies to the PDF rendering worker only. The fulfillment worker is separate. |
+| `RefreshConcurrency` | `0` | 0–100. Applies to the scheduled Lambda that checks Lulu orders and retries pending notifications. |
+
+For both settings, `0` omits the reservation and the function uses shared
+capacity. A positive integer reserves that many concurrent executions and
+caps the function at that number. Check the available regional quota first.
+For example, `WorkerConcurrency=2 RefreshConcurrency=1` caps rendering at
+two simultaneous invocations and refresh at one. These are separate limits
+and do not cap total concurrency across the stack.
+
+### Site and notifications
+
+| Parameter | Template default | Values and effect |
+| --- | --- | --- |
+| `PublicURL` | `https://example.invalid` | Public HTTPS origin used for checkout redirects, the API host and CORS. Set it to the CloudFront site URL or custom origin before enabling checkout. |
+| `CustomDomainName` | Empty | Primary hostname without the scheme. Live only. Supply with `CertificateArn` and update `PublicURL` to match. |
+| `CertificateArn` | Empty | ARN of an ACM certificate in `us-east-1` covering the primary hostname and its `www` subdomain. Leave both domain parameters empty for CloudFront's default hostname. |
+| `WorkerFailureEmail` | Empty | SNS recipient for failed renders and worker failure queue alarms. |
+| `ContactEmail` | Empty | SNS recipient for contact form submissions. |
+| `OrderReviewEmail` | Empty | SNS recipient for paid orders requiring manual review. |
+
+Confirm each new SNS subscription by email. Keep private recipients out of
+version control.
+
+### Credentials
+
+Use Parameter Store paths in the configuration. Keep passwords, keys and
+decrypted JSON out of `samconfig.toml`. The app reads the selected SecureString
+bundle at startup and requires the fields for the enabled features.
+
+| Parameter | Template default | Values and effect |
+| --- | --- | --- |
+| `SandboxSecretsParameter` | Empty | Absolute SSM path for the [sandbox bundle](#sandbox-credential-bundle). Staging uses `/sourcebound/sandbox/credentials`. Must be empty in live mode. |
+| `LiveSecretsParameter` | Empty | Only `/sourcebound/live/credentials` is accepted as a nonempty value. Required for live payments or live admin access. |
+| `StripeSecretKey` | `disabled` | Sandbox Stripe API key for checkout. |
+| `StripeWebhookSecret` | `disabled` | Signing secret for the deployed sandbox Stripe webhook. |
+| `LuluClientKey` | `disabled` | Sandbox Lulu API client identifier. |
+| `LuluClientSecret` | `disabled` | Sandbox Lulu API client secret. |
+| `AdminPassword` | `disabled` | Sandbox password for the `admin` user. |
+
+The five individual credential parameters are sandbox fallbacks when no
+bundle is configured. Live mode ignores them. For production setup, see
+[the live deployment guide](LIVE.md).
 
 ## Prepare locally
 

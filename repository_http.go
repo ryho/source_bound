@@ -77,7 +77,7 @@ func (jobs *repositoryJobs) lookupHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	message := &apiv1.RepositoryLookup{RepositoryUrl: "https://github.com/" + slug,
+	message := &apiv1.RepositoryLookup{OrnamentPath: makeOrnament(slug, edition.sha, 1).svgPath(), RepositoryUrl: "https://github.com/" + slug,
 		Branch: edition.branch, CurrentSha: edition.sha, CommitDate: edition.committed.Format(time.RFC3339)}
 	rows, err := jobs.store.listRepository(ctx, slug)
 	if err != nil {
@@ -115,6 +115,7 @@ func (job repositoryJob) apiMessage() *apiv1.RepositoryJob {
 		CommitSha:     job.commitSHA,
 		CommitDate:    job.commitDate,
 		Edition:       job.options.Mode,
+		CoverColor:    job.options.CoverColor,
 		OmittedFiles:  job.omitted,
 	}
 	if job.finishedAt.Valid {
@@ -176,7 +177,7 @@ func (jobs *repositoryJobs) submitHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	options := editionOptions{Mode: submission.GetEdition(), Include: submission.GetIncludePaths(), Exclude: submission.GetExcludePaths()}
+	options := editionOptions{CoverColor: submission.GetCoverColor(), Mode: submission.GetEdition(), Include: submission.GetIncludePaths(), Exclude: submission.GetExcludePaths()}
 	if err := options.validate(); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return

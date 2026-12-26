@@ -99,13 +99,20 @@ The serverless stack uses CloudFront, S3, API Gateway, Lambda, and DynamoDB.
 The AWS stack serves API requests and protected admin pages separately from the
 static files.
 
-Follow the [serverless deployment guide](deploy/aws/SERVERLESS.md) for the first
-SAM deployment and site upload. For an existing deployment, review the stack
-and region in your SAM configuration and the bucket and distribution in
-`deploy_static.sh` before running the project’s deployment scripts.
+For existing stacks, select the environment explicitly. A full deploy builds
+the Lambda package, updates the stack, then publishes the site. Add
+`--static` to only sync the site and invalidate CloudFront.
 
-Use the [separate live deployment](deploy/aws/LIVE.md) for real Stripe payments
-and Lulu fulfillment.
+```sh
+./deploy.sh staging
+./deploy.sh staging --static
+./deploy.sh production
+./deploy.sh production --static
+```
+
+Use an AWS profile authorized for the selected stack. See the
+[serverless deployment guide](deploy/aws/SERVERLESS.md) for initial setup and
+[production settings](deploy/aws/LIVE.md) for live payments and notifications.
 
 ## Test changes
 

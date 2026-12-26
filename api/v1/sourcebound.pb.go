@@ -117,6 +117,7 @@ type SubmitRepository struct {
 	Edition       string                 `protobuf:"bytes,3,opt,name=edition,proto3" json:"edition,omitempty"`
 	IncludePaths  []string               `protobuf:"bytes,4,rep,name=include_paths,json=includePaths,proto3" json:"include_paths,omitempty"`
 	ExcludePaths  []string               `protobuf:"bytes,5,rep,name=exclude_paths,json=excludePaths,proto3" json:"exclude_paths,omitempty"`
+	CoverColor    string                 `protobuf:"bytes,6,opt,name=cover_color,json=coverColor,proto3" json:"cover_color,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -186,6 +187,13 @@ func (x *SubmitRepository) GetExcludePaths() []string {
 	return nil
 }
 
+func (x *SubmitRepository) GetCoverColor() string {
+	if x != nil {
+		return x.CoverColor
+	}
+	return ""
+}
+
 type RepositoryLookup struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RepositoryUrl string                 `protobuf:"bytes,1,opt,name=repository_url,json=repositoryUrl,proto3" json:"repository_url,omitempty"`
@@ -193,6 +201,7 @@ type RepositoryLookup struct {
 	CurrentSha    string                 `protobuf:"bytes,3,opt,name=current_sha,json=currentSha,proto3" json:"current_sha,omitempty"`
 	CommitDate    string                 `protobuf:"bytes,4,opt,name=commit_date,json=commitDate,proto3" json:"commit_date,omitempty"`
 	Snapshot      *RepositoryJob         `protobuf:"bytes,5,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	OrnamentPath  string                 `protobuf:"bytes,6,opt,name=ornament_path,json=ornamentPath,proto3" json:"ornament_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -262,6 +271,13 @@ func (x *RepositoryLookup) GetSnapshot() *RepositoryJob {
 	return nil
 }
 
+func (x *RepositoryLookup) GetOrnamentPath() string {
+	if x != nil {
+		return x.OrnamentPath
+	}
+	return ""
+}
+
 type RepositoryJob struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -284,6 +300,7 @@ type RepositoryJob struct {
 	LicenseStatus  string              `protobuf:"bytes,17,opt,name=license_status,json=licenseStatus,proto3" json:"license_status,omitempty"`
 	LicenseId      string              `protobuf:"bytes,18,opt,name=license_id,json=licenseId,proto3" json:"license_id,omitempty"`
 	LicenseMessage string              `protobuf:"bytes,19,opt,name=license_message,json=licenseMessage,proto3" json:"license_message,omitempty"`
+	CoverColor     string              `protobuf:"bytes,20,opt,name=cover_color,json=coverColor,proto3" json:"cover_color,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -451,6 +468,13 @@ func (x *RepositoryJob) GetLicenseMessage() string {
 	return ""
 }
 
+func (x *RepositoryJob) GetCoverColor() string {
+	if x != nil {
+		return x.CoverColor
+	}
+	return ""
+}
+
 type RepositoryVolume struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Number        int32                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
@@ -519,13 +543,15 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\x0eRenderMetadata\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\"!\n" +
 	"\x05Error\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage\"\xc0\x01\n" +
+	"\amessage\x18\x01 \x01(\tR\amessage\"\xe1\x01\n" +
 	"\x10SubmitRepository\x12%\n" +
 	"\x0erepository_url\x18\x01 \x01(\tR\rrepositoryUrl\x12!\n" +
 	"\fexpected_sha\x18\x02 \x01(\tR\vexpectedSha\x12\x18\n" +
 	"\aedition\x18\x03 \x01(\tR\aedition\x12#\n" +
 	"\rinclude_paths\x18\x04 \x03(\tR\fincludePaths\x12#\n" +
-	"\rexclude_paths\x18\x05 \x03(\tR\fexcludePaths\"\xce\x01\n" +
+	"\rexclude_paths\x18\x05 \x03(\tR\fexcludePaths\x12\x1f\n" +
+	"\vcover_color\x18\x06 \x01(\tR\n" +
+	"coverColor\"\xf3\x01\n" +
 	"\x10RepositoryLookup\x12%\n" +
 	"\x0erepository_url\x18\x01 \x01(\tR\rrepositoryUrl\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x1f\n" +
@@ -533,7 +559,8 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"currentSha\x12\x1f\n" +
 	"\vcommit_date\x18\x04 \x01(\tR\n" +
 	"commitDate\x129\n" +
-	"\bsnapshot\x18\x05 \x01(\v2\x1d.sourcebound.v1.RepositoryJobR\bsnapshot\"\xf5\x04\n" +
+	"\bsnapshot\x18\x05 \x01(\v2\x1d.sourcebound.v1.RepositoryJobR\bsnapshot\x12#\n" +
+	"\rornament_path\x18\x06 \x01(\tR\fornamentPath\"\x96\x05\n" +
 	"\rRepositoryJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
 	"\x0erepository_url\x18\x02 \x01(\tR\rrepositoryUrl\x12\x16\n" +
@@ -559,7 +586,9 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\x0elicense_status\x18\x11 \x01(\tR\rlicenseStatus\x12\x1d\n" +
 	"\n" +
 	"license_id\x18\x12 \x01(\tR\tlicenseId\x12'\n" +
-	"\x0flicense_message\x18\x13 \x01(\tR\x0elicenseMessage\"Y\n" +
+	"\x0flicense_message\x18\x13 \x01(\tR\x0elicenseMessage\x12\x1f\n" +
+	"\vcover_color\x18\x14 \x01(\tR\n" +
+	"coverColor\"Y\n" +
 	"\x10RepositoryVolume\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12\x14\n" +
 	"\x05pages\x18\x02 \x01(\x05R\x05pages\x12\x17\n" +

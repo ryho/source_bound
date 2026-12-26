@@ -42,6 +42,7 @@ type repositoryClaim struct {
 	id, repository                 string
 	attempt                        int64
 	branch, sha, date, optionsJSON string
+	rebuild                        bool
 }
 
 const (
@@ -140,7 +141,10 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 	}
 	if err == nil {
 		edition.mode = options.Mode
-		edition.loadArtwork = randomCoverArtworkLoader()
+		edition.coverColor = options.CoverColor
+		if edition.coverColor == "" {
+			edition.coverColor = defaultCoverColor
+		}
 		license = assessRepositoryLicense(files, selected)
 		edition.repeatReadme = license.Status == licenseMissing
 		notices := repositoryNotices(files, selected)
@@ -189,7 +193,7 @@ func (jobs *repositoryJobs) process(ctx context.Context, client *http.Client, cl
 
 func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c repositoryClaim, volumes []repositoryVolume, status, message string, count, skipped int, e repositoryEdition, date, omissions, prefix string, license licenseAssessment) error {
 	var history []storedRecord
-	if status == "ready" && len(volumes) > 0 && e.repository != "" && e.sha != "" && !license.autoApproved() {
+	if !c.rebuild && status == "ready" && len(volumes) > 0 && e.repository != "" && e.sha != "" && !license.autoApproved() {
 		lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
 		var err error
 		history, err = jobs.store.listRepository(lookup, e.repository)
@@ -199,42 +203,57 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 		}
 	}
 	return jobs.store.update(ctx, "snapshot", c.id, func(r *storedRecord) error {
-		if r.Status != "running" || r.Attempt != c.attempt {
-			return errConflict
+		return finishRepositoryRender(r, c, volumes, status, message, count, skipped, e, date, omissions, prefix, license, history)
+	})
+}
+
+func finishRepositoryRender(r *storedRecord, c repositoryClaim, volumes []repositoryVolume, status, message string, count, skipped int, e repositoryEdition, date, omissions, prefix string, license licenseAssessment, history []storedRecord) error {
+	if r.Status != "running" || r.Attempt != c.attempt {
+		return errConflict
+	}
+	if status != "ready" && r.RebuildBackup != "" {
+		var previousMessage string
+		if err := json.Unmarshal([]byte(r.RebuildBackup), &previousMessage); err != nil {
+			return err
 		}
-		if status != "ready" && r.RebuildBackup != "" {
-			var previousMessage string
-			if err := json.Unmarshal([]byte(r.RebuildBackup), &previousMessage); err != nil {
-				return err
-			}
-			r.Status = "ready"
-			r.Message = previousMessage
-			r.Lease = 0
-			r.RebuildBackup = ""
-			return nil
-		}
-		r.Status = status
-		r.Message = message
-		r.SourceFiles = count
-		r.SkippedFiles = skipped
-		r.Branch = e.branch
-		r.SHA = e.sha
-		r.CommitDate = date
-		r.Prefix = prefix
-		r.License = license
+		r.Status = "ready"
+		r.Message = previousMessage
+		r.Lease = 0
+		r.RebuildBackup = ""
+		return nil
+	}
+	// In-place rebuilds keep the decision on this exact snapshot, even if
+	// another print of the same revision has a newer or broader approval.
+	rebuilding := r.RebuildBackup != ""
+	keepReview := rebuilding && r.SHA != "" && r.SHA == e.sha
+	r.Status = status
+	r.Message = message
+	r.SourceFiles = count
+	r.SkippedFiles = skipped
+	r.Branch = e.branch
+	r.SHA = e.sha
+	r.CommitDate = date
+	r.Prefix = prefix
+	if status == "ready" {
+		r.Options.CoverColor = e.coverColor
+	}
+	r.License = license
+	if !keepReview {
 		r.Reviewed = false
 		r.ReviewAtCostOnly = false
 		r.ReviewBasis = ""
 		r.ReviewedAt = 0
-		r.Finished = time.Now().Unix()
-		r.Lease = 0
-		r.RebuildBackup = ""
-		r.PrintPages = nil
-		if err := json.Unmarshal([]byte(omissions), &r.Omitted); err != nil {
-			return err
-		}
+	}
+	r.Finished = time.Now().Unix()
+	r.Lease = 0
+	r.RebuildBackup = ""
+	r.PrintPages = nil
+	if err := json.Unmarshal([]byte(omissions), &r.Omitted); err != nil {
+		return err
+	}
+	if !rebuilding {
 		for _, prior := range history {
-			if (prior.Status != "ready" && !(prior.ID == r.ID && prior.Status == "running" && prior.RebuildBackup != "")) || !prior.Reviewed ||
+			if prior.Status != "ready" || !prior.Reviewed ||
 				prior.ReviewBasis == "" || !jobFromRecord(prior).canDistribute(true) ||
 				prior.ReviewedAt <= r.ReviewedAt || prior.SHA != r.SHA ||
 				prior.SourceFiles != r.SourceFiles || prior.Options.Mode != r.Options.Mode ||
@@ -248,14 +267,14 @@ func (jobs *repositoryJobs) saveRepositoryVolumes(ctx context.Context, c reposit
 			r.ReviewBasis = prior.ReviewBasis
 			r.ReviewAtCostOnly = prior.ReviewAtCostOnly
 		}
-		if r.ReviewAtCostOnly {
-			r.AtCost = true
-		}
-		for _, v := range volumes {
-			r.PrintPages = append(r.PrintPages, v.printPages)
-		}
-		return nil
-	})
+	}
+	if r.ReviewAtCostOnly {
+		r.AtCost = true
+	}
+	for _, v := range volumes {
+		r.PrintPages = append(r.PrintPages, v.printPages)
+	}
+	return nil
 }
 
 func (jobs *repositoryJobs) claimSnapshot(ctx context.Context, id string) (repositoryClaim, error) {
@@ -274,5 +293,5 @@ func (jobs *repositoryJobs) claimSnapshot(ctx context.Context, id string) (repos
 		return repositoryClaim{}, err
 	}
 	b, _ := json.Marshal(claimed.Options)
-	return repositoryClaim{id: claimed.ID, repository: claimed.Repository, attempt: claimed.Attempt, branch: claimed.Branch, sha: claimed.SHA, date: claimed.CommitDate, optionsJSON: string(b)}, nil
+	return repositoryClaim{id: claimed.ID, repository: claimed.Repository, attempt: claimed.Attempt, branch: claimed.Branch, sha: claimed.SHA, date: claimed.CommitDate, optionsJSON: string(b), rebuild: claimed.RebuildBackup != ""}, nil
 }

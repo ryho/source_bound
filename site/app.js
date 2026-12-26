@@ -35,6 +35,67 @@ function showRepositoryDescription(url){
   description.hidden=false;
  }).catch(()=>{});
 }
+const coverPalette = {
+ forest: ['Forest green', '#103c33'], burgundy: ['Burgundy', '#521f2b'],
+ midnight: ['Midnight blue', '#14263f'], charcoal: ['Charcoal', '#252525'],
+ teal: ['Dark teal', '#192e36'], aubergine: ['Aubergine', '#38263c'],
+ espresso: ['Espresso', '#392a23'], olive: ['Deep olive', '#343c24']
+};
+
+function coverPicker(form, history, archive) {
+ const field = form.querySelector('.cover-picker');
+ const preview = field.querySelector('svg');
+ const sample = form.querySelector('.cover-sample');
+ for (let i=0; i<36; i++) {
+  const ring = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+  ring.setAttribute('rx', '143');
+  ring.setAttribute('ry', '52');
+  ring.setAttribute('transform', 'rotate(' + (i*5) + ')');
+  sample.append(ring);
+ }
+ const choices = field.querySelector('.cover-choices');
+ for (const [value, [label, color]] of Object.entries(coverPalette)) {
+  const option = el('label', undefined, choices);
+  const input = el('input', undefined, option);
+  input.type = 'radio';
+  input.name = 'coverColor';
+  input.value = value;
+  input.checked = value === 'forest';
+  input.style.setProperty('--cover', color);
+  option.append(label);
+  input.addEventListener('change', () => { preview.style.background = color; });
+ }
+ const url = new URL(history.RepositoryURL);
+ const owner = archive ? url.host : history.Repository.split('/')[0];
+ const name = archive ? url.pathname.split('/').pop() : history.Repository.slice(owner.length + 1);
+ preview.querySelector('.cover-owner').textContent = owner + '  /';
+ const title = preview.querySelector('.cover-title');
+ title.textContent = name;
+ // The form can be inside a collapsed details element.
+ const canvas = document.createElement('canvas').getContext('2d');
+ canvas.font = '72px "Times New Roman", serif';
+ const width = canvas.measureText(name).width;
+ title.setAttribute('font-size', Math.min(72, 72 * 480 / Math.max(width, 1)));
+ if (archive) {
+  field.querySelector('small').textContent = 'Sample ornament. The ZIP checksum determines the final pattern.';
+ }
+ return data => {
+  if (data.ornamentPath) {
+   preview.querySelector('.cover-sample').remove();
+   preview.querySelector('.cover-ornament').setAttribute('d', data.ornamentPath);
+   field.querySelector('small').textContent = 'First volume preview. Each volume has its own ornament.';
+  }
+  if (data.commitDate) preview.querySelector('.cover-date').textContent =
+   new Date(data.commitDate).toLocaleString('en-US', {month:'long', year:'numeric', timeZone:'UTC'}).toUpperCase();
+ };
+}
+
+function editionName(run) {
+ const edition = run.Edition === 'full' ? 'Full Repository' : 'Source Edition';
+ const color = coverPalette[run.CoverColor];
+ return color ? edition + ' · ' + color[0] : edition;
+}
+
 async function repository(){
  const url=params.get('url');if(!url)throw new Error('Repository URL is missing.');
  const history=await json('/v1/prints?'+new URLSearchParams({repository:url}));
@@ -48,18 +109,18 @@ async function repository(){
   el('p','Choose an approved edition below to order a printed copy. You can print an existing edition without creating another snapshot.');
   const featured=approved[0];
   const card=el('section');card.className='featured-existing-print';
-  const edition=featured.Edition==='full'?'Full Repository':'Source Edition';
+  const edition=editionName(featured);
   el('h3',edition,card);
   const linkPrint=link('View this book and print options',featured.URL.replace(/^\//,''),card);linkPrint.className='button-link';
   const date=new Date(featured.Timestamp);if(!Number.isNaN(date.getTime()))el('p',`Created ${new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(date)}${featured.Volumes?` · ${featured.Volumes} ${featured.Volumes===1?'volume':'volumes'}`:''}`,card);
   const others=history.Prints.filter(run=>run!==featured);
-  if(others.length){const details=el('details');details.className='other-print-runs';el('summary','See other print runs',details);const list=el('ul',undefined,details);list.className='print-history';for(const run of others){const item=el('li',undefined,list);const runEdition=run.Edition==='full'?'Full Repository':'Source Edition';const status=run.LicenseReviewRequired?'Awaiting license review':(run.Status||'').replace(/^./,c=>c.toUpperCase());const a=link(`${runEdition} · ${status} · ${run.Date}`,run.URL.replace(/^\//,''),item);}}
+  if(others.length){const details=el('details');details.className='other-print-runs';el('summary','See other print runs',details);const list=el('ul',undefined,details);list.className='print-history';for(const run of others){const item=el('li',undefined,list);const runEdition=editionName(run);const status=run.LicenseReviewRequired?'Awaiting license review':(run.Status||'').replace(/^./,c=>c.toUpperCase());const a=link(`${runEdition} · ${status} · ${run.Date}`,run.URL.replace(/^\//,''),item);}}
  }else if(history.Prints?.length){
   const readyReview=history.Prints.some(run=>run.Status==='ready'&&run.LicenseReviewRequired);
   const running=history.Prints.some(run=>run.Status==='queued'||run.Status==='running');
   const failed=history.Prints.length>0&&history.Prints.every(run=>run.Status==='failed');
   el('p',readyReview?'Print editions are awaiting license review. They’ll appear here as available books once approved.':running?'Print editions are currently generating. Check back here when they’re ready.':failed?'All previous print runs failed to generate. You can try creating a new edition below.':'No approved print editions are available yet. Check a previous run’s status below.');
-  const details=el('details');el('summary','See print run status',details);const list=el('ul',undefined,details);list.className='print-history';for(const run of history.Prints){const item=el('li',undefined,list);const runEdition=run.Edition==='full'?'Full Repository':'Source Edition';const status=run.LicenseReviewRequired?'Awaiting license review':(run.Status||'').replace(/^./,c=>c.toUpperCase());link(`${runEdition} · ${status} · ${run.Date}`,run.URL.replace(/^\//,''),item);}
+  const details=el('details');el('summary','See print run status',details);const list=el('ul',undefined,details);list.className='print-history';for(const run of history.Prints){const item=el('li',undefined,list);const runEdition=editionName(run);const status=run.LicenseReviewRequired?'Awaiting license review':(run.Status||'').replace(/^./,c=>c.toUpperCase());link(`${runEdition} · ${status} · ${run.Date}`,run.URL.replace(/^\//,''),item);}
  }else el('p','No print runs exist for this repository yet. Create the first edition below; once it’s ready and approved, you can order it here.');
  const createDetails=el('details');createDetails.open=!history.Prints?.length;createDetails.className='create-new-edition';el('summary','Create a new edition',createDetails);el('p','Choose which files to include, then generate print-ready PDFs. A new edition captures the current repository version as a fresh snapshot.',createDetails);const form=el('form',undefined,createDetails);
  form.innerHTML=`
@@ -71,21 +132,45 @@ async function repository(){
    <p>Both editions skip binary files and symlinks, and include the license and notices section in every volume.</p>
   </details>
   <details id="source-overrides"><summary>Optional: customize files in the Source Edition</summary><p>Most people can leave these settings unchanged. Enter one repository path per line.</p><label>Always include<textarea name="include" placeholder="docs/guide.md"></textarea></label><label>Always exclude<textarea name="exclude" placeholder="src/generated/"></textarea></label></details>
+  <fieldset class="cover-picker">
+   <legend>Cover color</legend>
+   <div class="cover-layout">
+    <svg viewBox="0 0 612 792" aria-hidden="true" fill="#dabe79" text-anchor="middle">
+     <defs><g id="key-corner">
+      <path d="M271 0H48V17H17V48H0V361 M271 5H53V22H22V53H5V361 M30 48V30H48" stroke="#dabe79" stroke-width="2" fill="none"/>
+      <path d="M7 1l6 6-6 6-6-6z M39 36l3 3-3 3-3-3z"/>
+     </g></defs>
+     <use href="#key-corner" transform="translate(35 35)"/>
+     <use href="#key-corner" transform="translate(577 35) scale(-1 1)"/>
+     <use href="#key-corner" transform="translate(35 757) scale(1 -1)"/>
+     <use href="#key-corner" transform="translate(577 757) scale(-1 -1)"/>
+     <text x="306" y="99" font-size="17" letter-spacing="4">SOURCE BOUND</text>
+     <g class="cover-sample" transform="translate(306 291)" stroke="#dabe79" fill="none"></g>
+     <path class="cover-ornament" transform="translate(306 291)" stroke="#dabe79" stroke-width="1.2" fill="none"/>
+     <text class="cover-owner" x="306" y="493" font-size="22"></text>
+     <text class="cover-title" x="306" y="566" fill="#f9edd2"></text>
+     <text class="cover-date" x="306" y="703" font-size="16"></text>
+    </svg>
+    <div><div class="cover-choices"></div><small>Sample ornament. The same color applies to every volume.</small></div>
+   </div>
+  </fieldset>
   <p data-current-commit>Loading the version to capture…</p>
   <p class="license-note">Some projects need a license review before PDFs can be downloaded or printed. We’ll show the review status after generation.</p>
   <button>Create print-ready PDFs</button><p role="status" aria-live="polite"></p>`;
  form.querySelector('[name=edition]').addEventListener('change',event=>{form.querySelector('#source-overrides').hidden=event.target.value==='full'});
+ const updatePreview = coverPicker(form, history, archive);
  const status=form.querySelector('[role=status]');let head;
  const lookup=()=>json('/v1/repositories/lookup?'+new URLSearchParams({url}));const current=form.querySelector('[data-current-commit]');
  if (archive) current.textContent = 'Version to capture: the ZIP archive you provided (its checksum will be recorded).';
- else lookup().then(data=>{head=data.currentSha;current.textContent=`Version to capture: current commit on ${data.branch} `;commitBadge(data.currentSha,current);const explain=el('small','. This identifies the exact version included in the book.',current)}).catch(error=>current.textContent=error.message);
- form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button');button.disabled=true;status.textContent='Queuing snapshot…';try{const values=new FormData(form);const submission={repositoryUrl:url,edition:values.get('edition'),expectedSha:archive?undefined:head||(await lookup()).currentSha};if(submission.edition==='source'){submission.includePaths=values.get('include').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);submission.excludePaths=values.get('exclude').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}const job=await json('/v1/repositories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(submission)});location.href='snapshot.html?id='+encodeURIComponent(job.id)}catch(error){head=undefined;status.textContent=error.message}finally{button.disabled=false}});
+ else lookup().then(data=>{head=data.currentSha;updatePreview(data);current.textContent=`Version to capture: current commit on ${data.branch} `;commitBadge(data.currentSha,current);const explain=el('small','. This identifies the exact version included in the book.',current)}).catch(error=>current.textContent=error.message);
+ form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button');button.disabled=true;status.textContent='Queuing snapshot…';try{const values=new FormData(form);const submission={repositoryUrl:url,coverColor:values.get('coverColor'),edition:values.get('edition'),expectedSha:archive?undefined:head||(await lookup()).currentSha};if(submission.edition==='source'){submission.includePaths=values.get('include').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);submission.excludePaths=values.get('exclude').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}const job=await json('/v1/repositories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(submission)});location.href='snapshot.html?id='+encodeURIComponent(job.id)}catch(error){head=undefined;status.textContent=error.message}finally{button.disabled=false}});
 }
 async function snapshot(){
  const id=params.get('id');if(!id)throw new Error('Snapshot ID is missing.');
  const job=await json('/v1/repositories/'+encodeURIComponent(id)+'/view');app.replaceChildren();document.title=job.repository+' · Source Bound';
  el('h1',job.repository);
  showRepositoryDescription(job.repositoryUrl);
+ if(coverPalette[job.coverColor])el('p',coverPalette[job.coverColor][0]+' Library cover');
  link('Repository page','repository.html?'+new URLSearchParams({url:job.repositoryUrl}));
  const hasDownloads = job.printFileCount > 0;
  const status = {ready:'PDFs ready', failed:'Could not generate PDFs', running:'Generating PDFs…', queued:'Queued'};

@@ -82,12 +82,6 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		commitURL = archive
 	}
 	pdf.SetInfo(gopdf.PdfInfo{Title: edition.repository, Subject: "Source edition at " + edition.sha})
-	pdf.SetTextColor(40, 84, 66)
-	rule(104)
-	coverTitle, err := fit(name, 40, bookRight-bookLeft)
-	if err != nil {
-		return 0, err
-	}
 	branch, err := fit(edition.branch, 13, bookRight-bookLeft-128)
 	if err != nil {
 		return 0, err
@@ -99,24 +93,34 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	if edition.mode == fullEdition {
 		editionLabel = "Full repository edition"
 	}
-	if err := writeLines(
-		bookLine{bookLeft, 92, 12, "SOURCEBOUND"},
-		bookLine{bookLeft, 247, 20, owner + " /"},
-		bookLine{bookLeft, 304, 40, coverTitle},
-		bookLine{bookLeft, 346, 16, editionLabel},
-		bookLine{bookLeft, 644, 13, branch + "  /  " + edition.committed.Format("Jan 2, 2006")},
-	); err != nil {
+	orn := makeOrnament(edition.repository, edition.sha, volume)
+	if err := pdf.AddTTFFontData("Library", librarySerif); err != nil {
 		return 0, err
 	}
+	title := binding{p: pdf}
+	center := func(y float64, z int, s string) {
+		title.text(bleed+pageWidth/2, bleed+y, bookRight-bookLeft, z, 0x222222, true, s)
+	}
+	center(84, 14, "S O U R C E   B O U N D")
+	rule(106)
+	center(173, 19, owner+"  /")
+	center(233, 54, name)
+	center(274, 17, editionLabel)
 	if volumes > 1 {
-		if err := label(bookLeft, 590, 16, fmt.Sprintf("Volume %d of %d", volume, volumes)); err != nil {
-			return 0, err
-		}
+		center(304, 15, "Volume "+roman(volume)+" of "+roman(volumes))
 	}
-	if err := drawCoverArtwork(pdf, edition.artwork, bookLeft+bleed, 375+bleed, bookRight-bookLeft, 195); err != nil {
+	if edition.artwork == nil {
+		orn.draw(pdf, bleed+pageWidth/2, bleed+451, 108, 0x222222)
+		center(607, 19, orn.name)
+		center(634, 13, orn.description)
+	} else if err := drawCoverArtwork(pdf, edition.artwork, bookLeft+bleed, 351+bleed, bookRight-bookLeft, 242); err != nil {
 		return 0, err
 	}
-	rule(665)
+	rule(675)
+	center(712, 15, branch+"  /  "+edition.committed.Format("Jan 2, 2006"))
+	if title.err != nil {
+		return 0, title.err
+	}
 
 	pdf.AddPage()
 	pdf.SetTextColor(24, 40, 32)
@@ -167,7 +171,12 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 			return 0, err
 		}
 	}
-	if art := edition.artwork; art != nil {
+	if art := edition.artwork; art == nil {
+		rule(600)
+		if err := writeLines(bookLine{bookLeft, 626, 17, "Cover ornament"}, bookLine{bookLeft, 654, 12, orn.name}, bookLine{bookLeft, 674, 11, "The source address, revision and volume number determine the pattern."}); err != nil {
+			return 0, err
+		}
+	} else {
 		rule(600)
 		artLines := []bookLine{
 			{bookLeft, 626, 17, "Cover artwork"},

@@ -71,3 +71,26 @@ func TestDynamoManualLicenseApproval(t *testing.T) {
 		t.Fatalf("approval not saved correctly: %+v", record)
 	}
 }
+
+func TestLicenseFeaturedBadge(t *testing.T) {
+	selection := storedRecord{FeaturedIDs: []string{"chosen"}}
+	record := storedRecord{ID: "chosen", Repository: "example/project", Status: "ready", PrintPages: []int{32}, Reviewed: true, ReviewBasis: "permission"}
+	for _, tc := range []struct{ id, status, want string }{
+		{"chosen", "ready", "Featured"},
+		{"other", "ready", ""},
+		{"chosen", snapshotDeleting, "Featured · hidden"},
+	} {
+		record.ID, record.Status = tc.id, tc.status
+		label := featuredLabel(selection, record)
+		if label != tc.want {
+			t.Fatalf("got %q, want %q", label, tc.want)
+		}
+		var out strings.Builder
+		if err := licensesTemplate.ExecuteTemplate(&out, "featured-badge", label); err != nil {
+			t.Fatal(err)
+		}
+		if (tc.want == "") != (out.Len() == 0) || !strings.Contains(out.String(), tc.want) {
+			t.Fatal(out.String())
+		}
+	}
+}

@@ -3,7 +3,11 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-lambda-go/events"
 )
 
 func TestDenseBookScanRoundTrip(t *testing.T) {
@@ -43,26 +49,9 @@ func TestDenseBookScanRoundTrip(t *testing.T) {
 	if err != nil || len(scans) < 5 {
 		t.Fatalf("expected calibration and multiple source pages, got %v (%v)", scans, err)
 	}
-	var upload bytes.Buffer
-	form := multipart.NewWriter(&upload)
-	for _, path := range scans {
-		part, err := form.CreateFormFile("scans", filepath.Base(path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		scan, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := part.Write(scan); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := form.Close(); err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodPost, "/v1/recover-book", &upload)
-	request.Header.Set("Content-Type", form.FormDataContentType())
+	upload, contentType := scanUpload(t, scans)
+	request := httptest.NewRequest(http.MethodPost, "/v1/recover-book", upload)
+	request.Header.Set("Content-Type", contentType)
 	response := httptest.NewRecorder()
 	apiHandler(nil).ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -89,4 +78,72 @@ func TestDenseBookScanRoundTrip(t *testing.T) {
 		delete(want, file.Name)
 	}
 
+}
+
+func scanUpload(t *testing.T, scans []string) (*bytes.Buffer, string) {
+	t.Helper()
+	var upload bytes.Buffer
+	form := multipart.NewWriter(&upload)
+	for _, path := range scans {
+		part, err := form.CreateFormFile("scans", filepath.Base(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		scan, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(scan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &upload, form.FormDataContentType()
+}
+
+func TestHomepageRecovery(t *testing.T) {
+	upload, contentType := scanUpload(t, []string{
+		"site/sample/03-calibration.png", "site/sample/04-contents.png", "site/sample/05-source.png",
+	})
+	const path = "/v1/recover-book"
+	event := events.APIGatewayV2HTTPRequest{
+		Version: "2.0", RawPath: path,
+		Headers:         map[string]string{"content-type": contentType},
+		IsBase64Encoded: true, Body: base64.StdEncoding.EncodeToString(upload.Bytes()),
+		RequestContext: events.APIGatewayV2HTTPRequestContext{
+			DomainName: "example.test",
+			HTTP:       events.APIGatewayV2HTTPRequestContextHTTPDescription{Method: "POST", Path: path},
+		},
+	}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := newLambdaHandler(nil, apiHandler(nil))(context.Background(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := out.(events.APIGatewayV2HTTPResponse)
+	if response.StatusCode != http.StatusOK || !response.IsBase64Encoded {
+		t.Fatalf("unexpected recovery response: %d %s", response.StatusCode, response.Body)
+	}
+	data, err := base64.StdEncoding.DecodeString(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "examples/greeting.go"
+	want, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := fs.ReadFile(archive, name)
+	if err != nil || len(archive.File) != 1 || !bytes.Equal(got, want) {
+		t.Fatalf("unexpected homepage archive: %v", err)
+	}
 }

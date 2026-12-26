@@ -19,6 +19,7 @@ message SubmitRepository {
   string edition = 3;
   repeated string include_paths = 4;
   repeated string exclude_paths = 5;
+  string cover_color = 6;
 }
 
 message RepositoryLookup {
@@ -27,6 +28,7 @@ message RepositoryLookup {
   string current_sha = 3;
   string commit_date = 4;
   RepositoryJob snapshot = 5;
+  string ornament_path = 6;
 }
 
 message RepositoryJob {
@@ -50,6 +52,7 @@ message RepositoryJob {
   string license_status = 17;
   string license_id = 18;
   string license_message = 19;
+  string cover_color = 20;
 }
 
 message RepositoryVolume {

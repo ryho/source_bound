@@ -30,3 +30,19 @@ form label select{display:block;width:100%;margin-top:.35rem}
 .edition-version{overflow-wrap:anywhere}
 .pdf-downloads{padding:1rem 1.25rem}
 .pdf-downloads h2{margin-top:0}
+
+.cover-picker { min-width:0; padding:1rem; }
+.cover-picker legend { font-weight:650; }
+.cover-layout { display:grid; grid-template-columns:minmax(9rem, 12rem) 1fr; align-items:center; gap:1.5rem; }
+.cover-layout svg { width:100%; background:#103c33; font-family:"Times New Roman",serif; box-shadow:0 3px 8px #2223; }
+.cover-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr)); gap:.35rem; margin-bottom:.8rem; }
+.cover-choices label { display:flex; align-items:center; gap:.6rem; cursor:pointer; margin:0; min-height:44px; }
+.cover-choices input[type=radio] { appearance:none; flex:none; width:30px; height:30px; border-radius:50%; padding:0; margin:4px; background:var(--cover); cursor:pointer; }
+.cover-choices input:checked { box-shadow:0 0 0 2px #fcfbf6,0 0 0 4px var(--cover); }
+.cover-choices input:checked::after { content:"✓"; display:block; text-align:center; color:white; }
+.cover-choices input:focus-visible { outline-offset:6px; }
+@media(max-width:600px) {
+ .cover-layout { grid-template-columns:1fr; gap:.8rem; }
+ .cover-layout svg { max-width:10rem; justify-self:center; }
+ .cover-choices { grid-template-columns:repeat(auto-fit,minmax(7rem,1fr)); font-size:.88rem; }
+}

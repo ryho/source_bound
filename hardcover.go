@@ -19,7 +19,11 @@ const hardcoverCoverName = "cover-hardcover-v1"
 // Retain the existing artwork and typography as vector PDF panels. Only the
 // back/front panels are reused: the paperback spine and bleed are discarded.
 // Lulu supplies the complete casewrap size, including its wrap and spine.
-func renderHardcoverCover(source []byte, pages int, size gopdf.Rect, repository string, number int) (data []byte, err error) {
+func renderHardcoverCover(source []byte, pages int, size gopdf.Rect, repository string, number int) ([]byte, error) {
+	return wrapHardcover(source, pages, size, repository, number, 1, "")
+}
+
+func wrapHardcover(source []byte, pages int, size gopdf.Rect, repository string, number, total int, color string) (data []byte, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			data = nil
@@ -43,7 +47,12 @@ func renderHardcoverCover(source []byte, pages int, size gopdf.Rect, repository 
 	template := pdf.ImportPageStream(&stream, 1, "/MediaBox")
 	top := (size.H - pageHeight) / 2
 	front := size.W - top - pageWidth
-	pdf.SetFillColor(235, 234, 222)
+	// Older snapshots have no cover color and need their original cream wrap.
+	if color == "" {
+		pdf.SetFillColor(235, 234, 222)
+	} else {
+		pdf.SetFillColor(coverColors[color].channels())
+	}
 	pdf.RectFromUpperLeftWithStyle(0, 0, size.W, size.H, "F")
 	for _, panel := range []struct{ target, source float64 }{{top, paperbackBleed}, {front, expected.W - paperbackBleed - pageWidth}} {
 		x := panel.target
@@ -55,7 +64,16 @@ func renderHardcoverCover(source []byte, pages int, size gopdf.Rect, repository 
 	// The 0.125-inch board overhang on the outer edge of each panel
 	// consumes part of the space between the imported Letter panels.
 	spineWidth := front - top - pageWidth - 2*9
-	if err := drawCoverSpine(&pdf, repository, number, pages, size, spineWidth); err != nil {
+	if color != "" {
+		if err := pdf.AddTTFFontData("Library", librarySerif); err != nil {
+			return nil, err
+		}
+		b := binding{p: &pdf}
+		b.spine(size, spineWidth, pages, repository, number, total)
+		if b.err != nil {
+			return nil, b.err
+		}
+	} else if err := drawCoverSpine(&pdf, repository, number, pages, size, spineWidth); err != nil {
 		return nil, err
 	}
 	return pdf.GetBytesPdfReturnErr()
@@ -104,7 +122,7 @@ func (jobs *repositoryJobs) prepareHardcover(ctx context.Context, snapshot store
 	if err != nil {
 		return err
 	}
-	cover, err := renderHardcoverCover(source, snapshot.PrintPages[number-1], size, snapshot.Repository, number)
+	cover, err := wrapHardcover(source, snapshot.PrintPages[number-1], size, snapshot.Repository, number, len(snapshot.PrintPages), snapshot.Options.CoverColor)
 	if err != nil {
 		return err
 	}

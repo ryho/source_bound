@@ -23,6 +23,9 @@ func paperbackCoverSize(pages int) gopdf.Rect {
 }
 
 func renderPaperbackCover(edition repositoryEdition, number, total, pages int) ([]byte, error) {
+	if edition.artwork == nil {
+		return libraryCover(edition, number, total, pages)
+	}
 	size := paperbackCoverSize(pages)
 	var pdf gopdf.GoPdf
 	pdf.Start(gopdf.Config{PageSize: size})

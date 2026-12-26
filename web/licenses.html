@@ -1,9 +1,17 @@
+{{define "featured-badge"}}{{if .}} <a href="/admin/featured" class="featured-badge"><span aria-hidden="true">★</span> {{.}}</a>{{end}}{{end}}
+{{define "license-styles"}}
+  {{template "styles" .}}
+  <style>
+    .featured-badge { display:inline-block; vertical-align:middle; padding:.2rem .55rem; border-radius:1rem; font:650 .85rem system-ui,sans-serif; color:#654707; background:#f8e8b9; text-decoration:none; }
+    .featured-badge:hover { text-decoration:underline; }
+  </style>
+{{end}}
 {{define "license-list"}}<!doctype html>
 <html lang="en">
 <head><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon-167x167.png"><link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png"><link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>License reviews · Source Bound</title>
-  {{template "styles" .}}
+  {{template "license-styles" .}}
   <style>
     .license-status { display: inline-flex; align-items: baseline; gap: .35rem; font-weight: 650; }
     .license-approved { color: #236044; }
@@ -15,7 +23,7 @@
   <h1>License reviews</h1>
   {{range .}}
     <article>
-      <h2><a href="/admin/licenses/{{.ID}}">{{.Repository}}</a></h2>
+      <h2><a href="/admin/licenses/{{.ID}}">{{.Repository}}</a>{{template "featured-badge" .Featured}}</h2>
       {{if .Deleting}}
         <p class="license-status license-required">Deletion pending</p>
       {{else if .Approved}}
@@ -36,12 +44,12 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Review license · Source Bound</title>
-  {{template "styles" .}}
+  {{template "license-styles" .}}
 </head>
 <body><main>
   <nav><a href="/admin/licenses">License reviews</a> · <a href="{{.Snapshot}}">Snapshot page</a></nav>
   <article>
-    <h1>{{.Repository}}</h1>
+    <h1>{{.Repository}}{{template "featured-badge" .Featured}}</h1>
     {{if .Deleting}}<p>Deletion is pending. Submit the form below to retry.</p>{{else}}
     {{if .SourceURL}}<a href="{{.SourceURL}}">{{if .Archive}}Download source ZIP{{else}}View the exact commit on GitHub{{end}}</a>{{end}}
     {{if .License}}<h2>{{.License}}</h2>{{end}}
@@ -69,8 +77,8 @@
     {{end}}
     {{if .CanRebuild}}
       <h2>Rebuild PDFs in place</h2>
-      <p><strong>Use this only when the site is not in use.</strong> While rebuilding, downloads and the featured print may be temporarily unavailable. Visitors could see inconsistent results during this period. The snapshot ID and featured selection stay the same. If rebuilding fails, the existing PDFs are restored.</p>
-      {{if .Archive}}<p><strong>ZIP source:</strong> The rebuild fetches the archive from its URL again. Current recorded SHA-256: <code>{{.SHA}}</code>. Check that the URL still serves the archive you intend. If its contents changed, the rebuild will replace the PDFs and recorded checksum for this same snapshot ID with the new version. Afterward, compare the checksum on the snapshot page, review the PDFs and license status, and only then make the site available again.</p>{{end}}
+      <p><strong>Use this only when the site is not in use.</strong> While rebuilding, downloads and the featured print may be temporarily unavailable. Visitors could see inconsistent results during this period. The snapshot ID, featured selection and pricing stay the same. Rebuilding the same revision keeps its license review settings. If rebuilding fails, the existing PDFs are restored.</p>
+      {{if .Archive}}<p><strong>ZIP source:</strong> The rebuild fetches the archive from its URL again. Current recorded SHA-256: <code>{{.SHA}}</code>. Check that the URL still serves the archive you intend. If its contents changed, the rebuild will replace the PDFs and recorded checksum for this same snapshot ID with the new version. A changed checksum clears the previous manual approval. Afterward, compare the checksum on the snapshot page, review the PDFs and license status, and only then make the site available again.</p>{{end}}
       <form method="post" action="{{.ReviewURL}}/rebuild">
         <input type="hidden" name="review_token" value="{{.RebuildToken}}">
         <p><label><input type="checkbox" name="confirm_rebuild" value="yes" required> I have confirmed that the site is not in use{{if .Archive}} and that this ZIP URL serves the exact archive I want{{end}}, and I want to replace this snapshot’s PDFs.</label></p>

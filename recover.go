@@ -93,7 +93,8 @@ func normalizeScan(scan image.Image) (*image.Gray, error) {
 	page := image.NewGray(image.Rect(0, 0, pageWidth*pixelsPerPoint, pageHeight*pixelsPerPoint))
 	// White paper also gives transparent PNGs the same background as print.
 	draw.Draw(page, page.Bounds(), image.White, image.Point{}, draw.Src)
-	draw.CatmullRom.Scale(page, page.Bounds(), scan, b, draw.Over, nil)
+	// Avoid a full-page floating-point scratch buffer per scan in the 512 MiB API Lambda.
+	draw.ApproxBiLinear.Scale(page, page.Bounds(), scan, b, draw.Over, nil)
 
 	return page, nil
 }
