@@ -47,6 +47,7 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /admin/licenses/{id}/pricing", jobs.orderAdmin(jobs.savePrintPricingHTTP))
 		mux.HandleFunc("POST /admin/licenses/{id}/rebuild", jobs.orderAdmin(jobs.rebuildSnapshotHTTP))
 		mux.HandleFunc("GET /admin/licenses/{id}/print-files/{number}/{file}", jobs.orderAdmin(jobs.servePrintFile))
+		mux.HandleFunc("POST "+luluSubscriptionPath, jobs.orderAdmin(jobs.subscribeLuluHTTP))
 		mux.HandleFunc("GET /admin/orders", jobs.orderAdmin(jobs.orderAdminHTTP))
 		mux.HandleFunc("POST /admin/orders/{id}/reconcile", jobs.orderAdmin(jobs.reconcileOrderHTTP))
 	}
@@ -56,6 +57,9 @@ func (jobs *repositoryJobs) routes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /v1/repositories/{id}/book-estimate", jobs.bookEstimateHTTP)
 		mux.HandleFunc("POST /repositories/{id}/checkout", jobs.startCheckoutHTTP)
 		mux.HandleFunc("POST /v1/stripe/webhook", jobs.stripeWebhookHTTP)
+		if jobs.checkout.lulu != nil {
+			mux.HandleFunc("POST "+luluWebhookPath, jobs.luluWebhookHTTP)
+		}
 	}
 }
 

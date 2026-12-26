@@ -9,6 +9,7 @@ import (
 )
 
 type historyPrint struct {
+	CoverPreview                                                                 *coverPreview `json:",omitempty"`
 	URL, Status, Date, Timestamp, SHA, Branch, Edition, CoverColor, LicenseLabel string
 	Volumes                                                                      int
 	LicenseReviewRequired                                                        bool
@@ -23,15 +24,22 @@ func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, erro
 		Repository, RepositoryURL, DefaultCoverColor string
 		Prints                                       []historyPrint
 	}{Repository: slug, RepositoryURL: repositorySourceURL(slug), DefaultCoverColor: projectCoverColor(slug)}
+	highlighted := false
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
 		if _, archive := zipSource(slug); (archive && r.Repository != slug) || (!archive && !strings.EqualFold(r.Repository, slug)) {
 			continue
 		}
 		job := jobFromRecord(r)
+		// Only include the ornament for the edition highlighted on the repository page.
+		var preview *coverPreview
+		if !highlighted && job.status == "ready" && job.canDistribute(jobs.enforceLicense) {
+			highlighted = true
+			preview = job.frontCover()
+		}
 		date := time.Unix(r.Created, 0)
 		data.Prints = append(data.Prints, historyPrint{
-			URL: snapshotPageURL(r.ID), Status: r.Status,
+			URL: snapshotPageURL(r.ID), Status: r.Status, CoverPreview: preview,
 			Date: humanTimestamp(date), Timestamp: date.Format(time.RFC3339),
 			SHA: r.SHA, Branch: r.Branch, Edition: r.Options.Mode, CoverColor: r.Options.CoverColor, Volumes: len(r.PrintPages),
 			LicenseLabel:          job.licenseMessage(jobs.enforceLicense),

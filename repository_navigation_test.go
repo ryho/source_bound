@@ -14,7 +14,7 @@ import (
 
 func TestSharedHomepage(t *testing.T) {
 	handler := apiHandler(nil)
-	for _, path := range []string{"/", "/footer.js", "/footer.css", "/recover.js"} {
+	for _, path := range []string{"/", "/footer.js", "/footer.css", "/recover.js", "/featured.html", "/featured.js"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK {

@@ -14,13 +14,16 @@
     }
 
     const list = section.querySelector('ul');
-    for (const print of prints) {
+    const more = section.querySelector('#featured-more');
+    const books = more ? prints.slice(0, 3) : prints;
+    if (more) more.hidden = books.length === prints.length;
+    for (const print of books) {
       const item = document.createElement('li');
       const snapshotLink = document.createElement('a');
       snapshotLink.href = 'snapshot.html?' + new URLSearchParams({id: print.id});
       const title = print.title || print.repository;
       snapshotLink.textContent = title;
-      const heading = document.createElement('h3');
+      const heading = document.createElement(more ? 'h3' : 'h2');
       heading.append(snapshotLink);
 
       const repositoryLink = document.createElement('a');
@@ -50,6 +53,6 @@
     }
     status.textContent = '';
   } catch {
-    status.textContent = 'Featured books are temporarily unavailable. You can still try the recovery demo.';
+    status.textContent = 'Featured books are temporarily unavailable. Please try again later.';
   }
 })();

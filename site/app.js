@@ -42,6 +42,74 @@ const coverPalette = {
  espresso: ['Espresso', '#392a23'], olive: ['Deep olive', '#343c24']
 };
 
+function coverSVG(key) {
+ return `<svg viewBox="0 0 612 792" aria-hidden="true" fill="#dabe79" text-anchor="middle">
+     <defs><g id="${key}-corner">
+      <path d="M271 0H48V17H17V48H0V361 M271 5H53V22H22V53H5V361 M30 48V30H48" stroke="#dabe79" stroke-width="2" fill="none"/>
+      <path d="M7 1l6 6-6 6-6-6z M39 36l3 3-3 3-3-3z"/>
+     </g></defs>
+     <use href="#${key}-corner" transform="translate(35 35)"/>
+     <use href="#${key}-corner" transform="translate(577 35) scale(-1 1)"/>
+     <use href="#${key}-corner" transform="translate(35 757) scale(1 -1)"/>
+     <use href="#${key}-corner" transform="translate(577 757) scale(-1 -1)"/>
+     <text x="306" y="99" font-size="17" letter-spacing="4">SOURCE BOUND</text>
+     <g class="cover-sample" transform="translate(306 291)" stroke="#dabe79" fill="none"></g>
+     <path class="cover-ornament" transform="translate(306 291)" stroke="#dabe79" stroke-width="1.2" fill="none"/>
+     <text class="cover-owner" x="306" y="493" font-size="22"></text>
+     <text class="cover-title" x="306" y="566" fill="#f9edd2"></text>
+     <text class="cover-volume" x="306" y="625" font-size="21" fill="#f9edd2"></text>
+     <text class="cover-date" x="306" y="703" font-size="16"></text>
+    </svg>`;
+}
+
+function setCoverTitle(svg, owner, name) {
+ const canvas = document.createElement('canvas').getContext('2d');
+ function fit(node, text, size) {
+  canvas.font = size + 'px "Times New Roman", serif';
+  node.textContent = text;
+  node.setAttribute('font-size', Math.min(size, size * 480 / Math.max(canvas.measureText(text).width, 1)));
+ }
+ fit(svg.querySelector('.cover-owner'), owner + '  /', 22);
+ const title = svg.querySelector('.cover-title');
+ canvas.font = '32px "Times New Roman", serif';
+ if (canvas.measureText(name).width > 480) {
+  const letters = Array.from(name);
+  const half = Math.floor(letters.length / 2);
+  title.setAttribute('y', '539');
+  fit(title, letters.slice(0, half).join(''), 36);
+  const rest = title.cloneNode();
+  rest.setAttribute('y', '580');
+  fit(rest, letters.slice(half).join(''), 36);
+  title.after(rest);
+ } else {
+  fit(title, name, 72);
+ }
+}
+
+function showFrontCover(section, preview, href, openPDF = false) {
+ if (!preview?.ornamentPath || !Object.hasOwn(coverPalette, preview.color)) return;
+ const text = document.createElement('div');
+ text.append(...section.childNodes);
+ section.classList.add('with-front-cover');
+ const cover = link('', href, section);
+ cover.className = 'front-cover';
+ const volume = preview.volumes > 1 ? 'volume 1 ' : '';
+ cover.setAttribute('aria-label', openPDF ? 'View ' + volume + 'cover PDF in a new tab' : 'View ' + preview.name + ' snapshot');
+ if (openPDF) {
+  cover.target = '_blank';
+  cover.rel = 'noopener noreferrer';
+ }
+ cover.innerHTML = coverSVG('saved');
+ const svg = cover.querySelector('svg');
+ svg.style.background = coverPalette[preview.color][1];
+ setCoverTitle(svg, preview.owner, preview.name);
+ svg.querySelector('.cover-sample').remove();
+ svg.querySelector('.cover-ornament').setAttribute('d', preview.ornamentPath);
+ svg.querySelector('.cover-date').textContent = (preview.date || '').toUpperCase();
+ if (preview.volumes > 1) svg.querySelector('.cover-volume').textContent = 'Volume I';
+ section.append(text);
+}
+
 function coverPicker(form, history, archive) {
  const field = form.querySelector('.cover-picker');
  const preview = field.querySelector('svg');
@@ -70,14 +138,7 @@ function coverPicker(form, history, archive) {
  const url = new URL(history.RepositoryURL);
  const owner = archive ? url.host : history.Repository.split('/')[0];
  const name = archive ? url.pathname.split('/').pop() : history.Repository.slice(owner.length + 1);
- preview.querySelector('.cover-owner').textContent = owner + '  /';
- const title = preview.querySelector('.cover-title');
- title.textContent = name;
- // The form can be inside a collapsed details element.
- const canvas = document.createElement('canvas').getContext('2d');
- canvas.font = '72px "Times New Roman", serif';
- const width = canvas.measureText(name).width;
- title.setAttribute('font-size', Math.min(72, 72 * 480 / Math.max(width, 1)));
+ setCoverTitle(preview, owner, name);
  if (archive) {
   field.querySelector('small').textContent = 'Sample ornament. The ZIP checksum determines the final pattern.';
  }
@@ -115,6 +176,7 @@ async function repository(){
   el('h3',edition,card);
   const linkPrint=link('View this book and print options',featured.URL.replace(/^\//,''),card);linkPrint.className='button-link';
   const date=new Date(featured.Timestamp);if(!Number.isNaN(date.getTime()))el('p',`Created ${new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(date)}${featured.Volumes?` · ${featured.Volumes} ${featured.Volumes===1?'volume':'volumes'}`:''}`,card);
+  showFrontCover(card, featured.CoverPreview, linkPrint.href);
   const others=history.Prints.filter(run=>run!==featured);
   if(others.length){const details=el('details');details.className='other-print-runs';el('summary','See other print runs',details);const list=el('ul',undefined,details);list.className='print-history';for(const run of others){const item=el('li',undefined,list);const runEdition=editionName(run);const status=run.LicenseReviewRequired?'Awaiting license review':(run.Status||'').replace(/^./,c=>c.toUpperCase());const a=link(`${runEdition} · ${status} · ${run.Date}`,run.URL.replace(/^\//,''),item);}}
  }else if(history.Prints?.length){
@@ -137,22 +199,7 @@ async function repository(){
   <fieldset class="cover-picker">
    <legend>Cover color</legend>
    <div class="cover-layout">
-    <svg viewBox="0 0 612 792" aria-hidden="true" fill="#dabe79" text-anchor="middle">
-     <defs><g id="key-corner">
-      <path d="M271 0H48V17H17V48H0V361 M271 5H53V22H22V53H5V361 M30 48V30H48" stroke="#dabe79" stroke-width="2" fill="none"/>
-      <path d="M7 1l6 6-6 6-6-6z M39 36l3 3-3 3-3-3z"/>
-     </g></defs>
-     <use href="#key-corner" transform="translate(35 35)"/>
-     <use href="#key-corner" transform="translate(577 35) scale(-1 1)"/>
-     <use href="#key-corner" transform="translate(35 757) scale(1 -1)"/>
-     <use href="#key-corner" transform="translate(577 757) scale(-1 -1)"/>
-     <text x="306" y="99" font-size="17" letter-spacing="4">SOURCE BOUND</text>
-     <g class="cover-sample" transform="translate(306 291)" stroke="#dabe79" fill="none"></g>
-     <path class="cover-ornament" transform="translate(306 291)" stroke="#dabe79" stroke-width="1.2" fill="none"/>
-     <text class="cover-owner" x="306" y="493" font-size="22"></text>
-     <text class="cover-title" x="306" y="566" fill="#f9edd2"></text>
-     <text class="cover-date" x="306" y="703" font-size="16"></text>
-    </svg>
+    ${coverSVG('picker')}
     <div><div class="cover-choices"></div><small>Sample ornament. The same color applies to every volume.</small></div>
    </div>
   </fieldset>
@@ -172,7 +219,6 @@ async function snapshot(){
  const job=await json('/v1/repositories/'+encodeURIComponent(id)+'/view');app.replaceChildren();document.title=job.repository+' · Source Bound';
  el('h1',job.repository);
  showRepositoryDescription(job.repositoryUrl);
- if(coverPalette[job.coverColor])el('p',coverPalette[job.coverColor][0]+' Library cover');
  link('Repository page','repository.html?'+new URLSearchParams({url:job.repositoryUrl}));
  const hasDownloads = job.printFileCount > 0;
  const status = {ready:'PDFs ready', failed:'Could not generate PDFs', running:'Generating PDFs…', queued:'Queued'};
@@ -185,6 +231,8 @@ async function snapshot(){
  if(job.commitSha){const archive=new URL(job.repositoryUrl).pathname.toLowerCase().endsWith('.zip');const version=el('p',undefined,editionInfo);version.className='edition-version';version.append(archive?'Archive checksum ':'Code version ');commitBadge(job.commitSha,version);if(!archive){const match=job.repositoryUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/i);if(match){version.append(' · ');const commitLink=link('View commit on GitHub',`https://github.com/${match[1]}/commit/${job.commitSha}`,version);commitLink.target='_blank';commitLink.rel='noopener noreferrer'}}}
  if(job.licenseId)el('p','License: '+job.licenseId,editionInfo);
  if(hasDownloads){const totalPages=(job.printPageCounts||[]).reduce((sum,pages)=>sum+(Number(pages)||0),0);el('p',`${job.printFileCount} ${job.printFileCount===1?'volume':'volumes'} · ${totalPages} pages`,editionInfo).className='book-summary';}
+ if(coverPalette[job.coverColor])el('p',coverPalette[job.coverColor][0]+' Library cover',editionInfo);
+ if (hasDownloads) showFrontCover(editionInfo, job.coverPreview, `${API}/repositories/${encodeURIComponent(id)}/print-files/1/cover.pdf`, true);
  if(job.licenseReviewRequired){
   el('p',job.licenseMessage||'We need to review the project’s license before its PDFs can be downloaded or printed. This helps confirm the code can be distributed in book form.');
   if(job.licenseStatus==='missing'){

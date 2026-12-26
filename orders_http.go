@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"strings"
 )
 
 //go:embed web/orders.html
@@ -113,9 +114,15 @@ func (jobs *repositoryJobs) orderAdminHTTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	data := struct {
-		Orders    []orderView
-		Reconcile bool
+		Orders       []orderView
+		Reconcile    bool
+		Webhook      webhookView
+		WebhookToken string
 	}{Reconcile: jobs.checkout != nil && jobs.checkout.lulu != nil}
+	if data.Reconcile && strings.HasPrefix(jobs.checkout.origin, "https://") {
+		data.Webhook = jobs.checkout.lulu.webhookView(r.Context(), jobs.checkout.origin+luluWebhookPath)
+		data.WebhookToken = jobs.adminReviewToken(luluSubscriptionPath)
+	}
 	for i := len(rows) - 1; i >= 0 && len(data.Orders) < 100; i-- {
 		if rows[i].Paid > 0 {
 			order := orderFromRecord(rows[i])

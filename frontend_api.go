@@ -30,6 +30,7 @@ func (jobs *repositoryJobs) snapshotViewHTTP(w http.ResponseWriter, r *http.Requ
 	data["licenseReviewRequired"] = job.status == "ready" && !canDistribute
 	data["printFileCount"] = 0
 	if canDistribute && job.status == "ready" {
+		data["coverPreview"] = job.frontCover()
 		data["printFileCount"] = job.printFileCount
 		data["printPageCounts"] = job.printPages
 	}

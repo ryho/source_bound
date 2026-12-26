@@ -9,14 +9,14 @@
 <body><main>
   <nav><a href="/">Source Bound</a> · <a href="/admin/licenses">License reviews</a> · <a href="/admin/orders">Fulfillment orders</a></nav>
   <h1>Featured prints</h1>
-  <p>Choose the print runs shown on the homepage. Only runs approved for distribution appear publicly.</p>
+  <p>The <a href="/featured.html">featured books page</a> lists all available books in this order. The first three also appear on the homepage. Only ready print runs approved for distribution appear publicly.</p>
   {{if .Featured}}
     <ol>
     {{range .Featured}}
       <li>
         <article>
           <h2><a href="/snapshot.html?id={{.ID}}">{{.Repository}}</a></h2>
-          <p>{{.Edition}}{{if not .Available}} · Hidden from homepage{{end}}</p>
+          <p>{{.Edition}}{{if not .Available}} · Hidden from both pages{{end}}</p>
           <form method="post">
             <input type="hidden" name="review_token" value="{{$.Token}}">
             <input type="hidden" name="snapshot" value="{{.ID}}">

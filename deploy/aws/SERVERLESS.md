@@ -9,6 +9,30 @@ paid-order fulfillment. Each consumer has its own checkpoint and retry limit. A 
 Lambda checks active Lulu orders every 30 minutes. No permanent worker polls
 the database in this deployment.
 
+## Lulu status webhooks
+
+After deploying the API with checkout and admin enabled, open `/admin/orders`
+on the sandbox site. Expand **Lulu webhook**, check the displayed HTTPS
+URL against the stack’s public origin, and select **Enable Lulu webhook**.
+The status is checked with Lulu on each page load. **Active** confirms the
+subscription for this URL and topic. Verify delivery separately. If the status
+is unavailable, select **Check again** to retry the lookup.
+
+The action registers `PRINT_JOB_STATUS_CHANGED` for `/v1/lulu/webhook` using
+the stack’s Lulu credentials. It reuses an active subscription or reactivates
+a disabled one. Registration does not submit a print job. If the site moves,
+register the new origin and retire the old subscription in Lulu separately.
+
+Verify delivery with a sandbox order. Check the Lulu webhook submission history
+for an HTTP 200 and confirm that the matching order changes in the admin page.
+A test event with no matching order is acknowledged without changing any data.
+The API verifies the raw body with the Lulu client secret, then checks the
+current job with Lulu before applying a status change. Repeated events and
+unrelated jobs need no action. The scheduled check still runs every 30 minutes
+to catch missed updates and flag interrupted submissions for manual review.
+
+## Worker limits and recovery
+
 The renderer currently has a 60-second processing limit. The worker has 2 GB of
 memory and a 120-second invocation timeout. The [concurrency settings](#lambda-concurrency)
 default to shared capacity. A CloudWatch alarm flags worker events sent to the failure queue. Inspect that

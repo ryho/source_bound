@@ -188,6 +188,14 @@ func (c *luluConfig) accessToken(ctx context.Context) (string, error) {
 
 }
 
+type luluHTTPError int
+
+func (status luluHTTPError) Error() string {
+	return fmt.Sprintf("unexpected HTTP status %d", int(status))
+}
+
+var errInvalidLuluResponse = errors.New("invalid Lulu response")
+
 func (c *luluConfig) request(r *http.Request, status int, result any) error {
 	resp, err := c.client.Do(r)
 	if err != nil {
@@ -195,10 +203,10 @@ func (c *luluConfig) request(r *http.Request, status int, result any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != status {
-		return fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+		return luluHTTPError(resp.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result); err != nil {
-		return errors.New("invalid Lulu response")
+		return errInvalidLuluResponse
 	}
 	return nil
 }

@@ -47,7 +47,7 @@ label { display: block; margin: .8rem 0 .4rem; }
 .demo figcaption { font-size: .85rem; margin-top: .4rem; color: #4e5b50; }
 #featured-prints ul { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
 #featured-prints li { padding: 1.1rem; border-top: 3px solid var(--green); border-radius: .25rem; background: var(--paper); overflow-wrap: anywhere; }
-#featured-prints h3 { font-family: Georgia, serif; font-size: 1.35rem; margin: 0 0 .5rem; }
+#featured-prints li :is(h2, h3) { font-family: Georgia, serif; font-size: 1.35rem; margin: 0 0 .5rem; }
 #featured-prints p { margin: .4rem 0; }
 #featured-prints .book-links { margin-top: .9rem; }
 .story > p, .story blockquote { max-width: 68ch; }

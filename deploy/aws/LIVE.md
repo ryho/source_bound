@@ -49,6 +49,11 @@ The first command updates the service and publishes the site. The second
 publishes only the site. Both check the AWS account, stack and payment mode.
 A full deploy enables rollback and publishes even when SAM finds no changes.
 
+After verifying [Lulu status webhooks](SERVERLESS.md#lulu-status-webhooks)
+in the sandbox, repeat the registration on the live site under
+**Fulfillment orders → Lulu webhook**. Confirm the displayed URL is
+the production origin. Sandbox registration does not configure live delivery.
+
 ## Change production settings
 
 See the [SAM parameter reference](SERVERLESS.md#sam-parameter-overrides) for all keys, defaults and allowed values.

@@ -217,7 +217,7 @@ func (jobs *repositoryJobs) updateFeaturedHTTP(w http.ResponseWriter, r *http.Re
 		}
 		return nil
 	}); errors.Is(err, errConflict) {
-		http.Error(w, "Unable to save featured prints. The homepage supports up to 12.", http.StatusConflict)
+		http.Error(w, "Unable to save featured prints. The collection supports up to 12 books.", http.StatusConflict)
 		return
 	} else if err != nil {
 		writeJobError(w, err)

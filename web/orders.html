@@ -26,6 +26,20 @@
 <body><main>
   <nav><a href="/">Source Bound</a> · <a href="/admin/licenses">License reviews</a> · <a href="/admin/featured">Featured prints</a></nav>
   <h1>Fulfillment orders</h1>
+  {{with .Webhook.URL}}
+  <details {{if $.Webhook.Error}}open{{end}}>
+    <summary>Lulu webhook · <strong class="order-{{$.Webhook.Tone}}">{{$.Webhook.Status}}</strong></summary>
+    <p>Print job updates for <code>{{.}}</code>. Scheduled checks continue as a backup.</p>
+    {{if $.Webhook.Error}}<p role="alert">{{$.Webhook.Error}}</p>{{end}}
+    {{if $.Webhook.Action}}
+    <form method="post" action="/admin/orders/lulu-webhook">
+      <input type="hidden" name="review_token" value="{{$.WebhookToken}}">
+      <button type="submit">{{$.Webhook.Action}}</button>
+    </form>
+    {{end}}
+    <p><a href="/admin/orders">Check again</a></p>
+  </details>
+  {{end}}
   {{range .Orders}}
   <article>
     <h2>{{.Repository}}</h2>

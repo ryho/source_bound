@@ -3,6 +3,13 @@ async function checkoutPage() {
  const job=await json('/v1/repositories/'+encodeURIComponent(id)+'/view');
  el('h1','Make it a book');el('p',job.repository);link('Back to the PDFs','snapshot.html?id='+encodeURIComponent(id));
  if(!job.checkoutAvailable){el('p',job.licenseMessage||'This book is not available for checkout yet.');return}
+ function orderWarning(parent) {
+  const notice = el('p', undefined, parent);
+  notice.className = 'order-warning';
+  el('strong', 'Please don’t order a book yet.', notice);
+  notice.append(' I haven’t tested the full printing and delivery process. This checkout accepts real payments.');
+ }
+ if(job.sandbox===false) orderWarning(app);
  const catalog=await json('/v1/print-options');
  if(job.sandbox!==false)el('p','Sandbox checkout — test payments and simulated printing only.').className='checkout-notice';
  const form=el('form');form.className='print-checkout';
@@ -120,6 +127,7 @@ async function checkoutPage() {
    const totals=el('dl',undefined,summary);totals.className='quote-totals';for(const [label,value] of [['Books',result.booksCents],['Delivery',result.shippingCents],['Estimated sales tax',result.taxCents],['Estimated total',result.totalCents]]){el('dt',label,totals);el('dd',dollars(value),totals)}
    el('p',result.atCost ? 'This quote includes printing, delivery, and a payment processing allowance. Stripe confirms the final tax and total before you pay.' : 'Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
    const checkout=el('form',undefined,summary);checkout.method='POST';checkout.action=API+'/repositories/'+encodeURIComponent(id)+'/checkout';const input=el('input',undefined,checkout);input.type='hidden';input.name='quote_id';input.value=result.quoteId;
+   if(job.sandbox===false) orderWarning(checkout);
    el('button','Continue to secure checkout',checkout);checkout.addEventListener('submit',event=>{if(!quote||Date.now()>=quote.expiresAt*1000){event.preventDefault();scheduleQuote(false);status.textContent='Refreshing your expired quote…'}});
    summary.hidden=false;status.textContent='';
   }catch(error){if(sequence===quoteSequence){status.textContent=error.message;submit.hidden=false}}
