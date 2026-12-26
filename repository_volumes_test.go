@@ -9,7 +9,7 @@ import (
 
 func TestRepositoryVolumesPreserveSplitFile(t *testing.T) {
 	// One more source page than fits alongside the volume's front matter.
-	count := maxPaperbackPages - bookFrontPages(1) + 1
+	count := maxPaperbackPages - bookClosingPages - bookFrontPages(1) + 1
 	data := []byte(strings.Repeat("source\n", count*bookRows))
 	pages, contents, err := paginateFiles([]sourceFile{{name: "large.txt", data: data}})
 	if err != nil {
@@ -21,7 +21,7 @@ func TestRepositoryVolumesPreserveSplitFile(t *testing.T) {
 	}
 	var recovered []byte
 	for _, volume := range volumes {
-		if len(volume.pages)+bookFrontPages(len(volume.contents)) > maxPaperbackPages {
+		if len(volume.pages)+bookFrontPages(len(volume.contents)) > maxPaperbackPages - bookClosingPages {
 			t.Fatal("volume exceeds the page limit")
 		}
 		entry := volume.contents[0]
@@ -69,13 +69,13 @@ func TestNoticesAreScopedAndCountTowardVolumeLimit(t *testing.T) {
 	}
 
 	// With a full source layout, the appendix must cause a second volume.
-	sourcePages := maxPaperbackPages - bookFrontPages(1)
+	sourcePages := maxPaperbackPages - bookClosingPages - bookFrontPages(1)
 	volumes := planRepositoryVolumes(make([]sourcePage, sourcePages), []bookEntry{{pages: sourcePages}}, len(appendix))
 	if len(volumes) != 2 {
 		t.Fatalf("got %d volumes, want 2", len(volumes))
 	}
 	for _, volume := range volumes {
-		if len(volume.pages)+bookFrontPages(len(volume.contents))+len(appendix) > maxPaperbackPages {
+		if len(volume.pages)+bookFrontPages(len(volume.contents))+len(appendix) > maxPaperbackPages - bookClosingPages {
 			t.Fatal("volume with notices exceeds the paperback limit")
 		}
 	}
@@ -115,7 +115,7 @@ func TestVolumeAppendixFollowsPrintedFiles(t *testing.T) {
 	var scopedVolumes, otherVolumes int
 	for i, volume := range layouts {
 		appendix := notices.appendix(volume.contents)
-		if len(volume.pages)+bookFrontPagesForRows(bookContentsRowCount(volume.contents))+len(appendix) > maxPaperbackPages {
+		if len(volume.pages)+bookFrontPagesForRows(bookContentsRowCount(volume.contents))+len(appendix) > maxPaperbackPages - bookClosingPages {
 			t.Fatalf("volume %d exceeds paperback page limit", i+1)
 		}
 		var dialogPrinted bool

@@ -67,7 +67,7 @@ func TestReadmeFollowsRootLicenseAcrossVolumes(t *testing.T) {
 		t.Fatal("expected the root license followed by the root README in volume 1")
 	}
 	for _, volume := range volumes {
-		if len(volume.pages)+bookFrontPages(len(volume.contents))+1 > maxPaperbackPages {
+		if len(volume.pages)+bookFrontPages(len(volume.contents))+1 > maxPaperbackPages - bookClosingPages {
 			t.Fatal("volume exceeds page limit")
 		}
 	}
@@ -127,7 +127,7 @@ func TestMissingLicenseRepeatsReadmeWithinVolumeBudget(t *testing.T) {
 		if v.contents[0].path != files[0].name || v.contents[0].start != 0 || !bytes.Equal(v.pages[0].data, readme) {
 			t.Fatal("volume does not start with the complete README")
 		}
-		if v.contents[1].start != 1 || len(v.pages)+bookFrontPages(len(v.contents))+1 > maxPaperbackPages {
+		if v.contents[1].start != 1 || len(v.pages)+bookFrontPages(len(v.contents))+1 > maxPaperbackPages - bookClosingPages {
 			t.Fatal("README offset or page budget is incorrect")
 		}
 		for _, p := range v.pages[1:] {

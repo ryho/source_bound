@@ -39,6 +39,7 @@ type repositoryEdition struct {
 	branch       string
 	sha          string
 	committed    time.Time
+	generated    time.Time
 	mode         string
 	artwork      *coverArtwork
 	repeatReadme bool

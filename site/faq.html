@@ -38,7 +38,7 @@
     <p>Yes. Once a snapshot is ready, you can download the interior and cover PDFs for each volume. You are free to print those on your own or do whatever you wish with them, including printing your own books, assuming you are complying with the software’s original licenses. Please note that the PDFs are generated automatically and have not been manually reviewed.</p>
 
     <h2>Where does the cover artwork come from?</h2>
-    <p>Each new volume has a mathematical ornament drawn from the repository address, revision and volume number. Choose a cover color when creating a snapshot. The same ornament appears inside the book with a description of how it was drawn. Earlier editions retain their illustrations from the National Gallery of Art’s Index of American Design.</p>
+    <p>Each new volume has a mathematical ornament drawn from the repository address, revision and volume number. Each project has a suggested cover color. You can change it when creating a snapshot. The same ornament appears inside the book with a description of how it was drawn.</p>
 
     <h2>What happens if the repository is too large for one book?</h2>
     <p>Each volume includes a calibration page and table of contents. A source file may span multiple volumes, so keep all relevant volumes if you plan to recover it later.</p>
@@ -55,6 +55,17 @@
   <li><strong>If you maintain the repo:</strong> Clean up the license setup and resubmit. A single top-level <code>LICENSE</code> file is easiest (subdirectory <code>LICENSE</code> files are fine too, as long as every file matches an accepted license with no extra comments or headings). <a href="https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-license-to-a-repository">GitHub can generate one for you.</a></li>
 </ul>
 <p><strong>Accepted licenses:</strong> <code>AGPL-3.0</code>, <code>AGPL-3.0-only</code>, <code>GPL-2.0</code>, <code>GPL-3.0</code>, <code>MIT</code>, <code>BSD-2-Clause</code>, <code>BSD-3-Clause</code>, <code>BSD-4-Clause</code>, <code>Apache-2.0</code>, <code>ISC</code>, <code>MIT-0</code>, <code>Zlib</code>, <code>PostgreSQL</code>, <code>Python-2.0</code>, <code>Artistic-2.0</code>, <code>CC0-1.0</code>, <code>Unlicense</code>, and <code>0BSD</code>.</p>
+    <h2 id="technology">How is Source Bound built?</h2>
+    <p>I built Source Bound in <strong>Go</strong> as an event-driven application on AWS. You can close the browser as soon as your snapshot is queued. The service keeps working on the book, and you can return to the same link to check its progress.</p>
+    <ul>
+      <li><strong>Website and API.</strong> Amazon CloudFront serves the HTML, CSS, and JavaScript site from S3. API Gateway routes requests to a Go API on AWS Lambda that supports JSON and Protocol Buffers.</li>
+      <li><strong>Job queue.</strong> The API records each job in DynamoDB. DynamoDB Streams triggers separate Lambda workers for PDF generation and paid orders, so a large book can render while other orders go to print.</li>
+      <li><strong>Retries and monitoring.</strong> A render worker claims a job for a limited time. If another worker takes over, a conditional write in DynamoDB prevents the first worker from publishing a stale result. When a worker exhausts its retries, Lambda sends a failure record to an Amazon SQS queue monitored by CloudWatch.</li>
+      <li><strong>Book production.</strong> Go code checks licenses, lays out the source files, and splits large projects into volumes of up to 800 pages. It draws the cover ornaments mathematically and uses <a href="https://github.com/signintech/gopdf">GoPDF</a> to generate the print files. S3 stores the PDFs and serves them through temporary signed links.</li>
+      <li><strong>Printing and shipping.</strong> A Stripe webhook confirms payment. The order worker submits the book to Lulu’s Print API, and a scheduled Lambda function checks for shipping updates.</li>
+      <li><strong>Scan recovery.</strong> A custom character recognition tool uses the calibration page as a sample of how each character looks on your printer and scanner. It reconstructs the files and checks their SHA-256 hashes against the table of contents before returning a ZIP.</li>
+    </ul>
+    <p>You can <a href="https://github.com/ryho/source_bound">explore the code on GitHub</a>, run it locally with Go and DynamoDB Local, or see how the infrastructure fits together in the <a href="https://github.com/ryho/source_bound/blob/main/deploy/aws/serverless.yml">AWS SAM template</a>.</p>
   </main>
 </body>
 </html>

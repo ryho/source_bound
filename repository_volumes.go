@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 const (
@@ -21,7 +22,7 @@ type volumeLayout struct {
 }
 
 func planVolumesWithNotices(pages []sourcePage, contents []bookEntry, notices repositoryNoticeIndex, repeat bool) []volumeLayout {
-	limit := maxPaperbackPages - len(notices.appendix(contents, pages))
+	limit := maxPaperbackPages - bookClosingPages - len(notices.appendix(contents, pages))
 	if len(pages)+bookFrontPagesForRows(bookContentsRowCount(contents)) <= limit {
 		return []volumeLayout{{pages: pages, contents: contents}}
 	}
@@ -54,7 +55,7 @@ func planVolumesWithNotices(pages []sourcePage, contents []bookEntry, notices re
 			remaining := fileEnd - end
 			entryRows := len(bookPathRows(entry.path)) + 1
 			volumeNotices.addFile(entry.path, nil)
-			available := maxPaperbackPages - volumeNotices.pages() - bookFrontPagesForRows(contentsRows+entryRows) - len(readmePages) - (end - start)
+			available := maxPaperbackPages - bookClosingPages - volumeNotices.pages() - bookFrontPagesForRows(contentsRows+entryRows) - len(readmePages) - (end - start)
 			if available <= 0 {
 				break
 			}
@@ -65,7 +66,7 @@ func planVolumesWithNotices(pages []sourcePage, contents []bookEntry, notices re
 					nextNotices.addFile(readme.path, nil)
 				}
 				nextNotices.addFile(entry.path, nil)
-				nextCapacity := maxPaperbackPages - nextNotices.pages() - len(readmePages) -
+				nextCapacity := maxPaperbackPages - bookClosingPages - nextNotices.pages() - len(readmePages) -
 					bookFrontPagesForRows(readmeRows+entryRows)
 				if remaining <= nextCapacity {
 					break
@@ -109,12 +110,14 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 		return nil, errors.New("README and notices leave no room for source pages in a volume")
 	}
 	volumes := make([]repositoryVolume, 0, len(layouts))
+	generated := time.Now().UTC()
 	for i, layout := range layouts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		// Reuse one selected image for this volume's download, interior and cover.
 		volumeEdition := *edition
+		volumeEdition.generated = generated
 		if edition.loadArtwork != nil {
 			volumeEdition.artwork, err = edition.loadArtwork(ctx)
 			if err != nil {
@@ -122,7 +125,7 @@ func renderRepositoryVolumes(ctx context.Context, files []sourceFile, edition *r
 			}
 		}
 		appendix := notices.appendix(layout.contents, layout.pages)
-		pageCount := len(layout.pages) + bookFrontPagesForRows(bookContentsRowCount(layout.contents)) + len(appendix)
+		pageCount := bookClosingPages + len(layout.pages) + bookFrontPagesForRows(bookContentsRowCount(layout.contents)) + len(appendix)
 		// Keep only padding needed to meet Lulu's minimum interior length in
 		// the PDF. Lulu adds any final pages needed to reach a multiple of four
 		// during print processing, so those pages need not appear in downloads.

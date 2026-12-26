@@ -42,7 +42,8 @@ label { display: block; margin: .8rem 0 .4rem; }
 .muted { color: #4e5b50; }
 .demo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(9rem, 1fr); gap: 1.5rem; align-items: center; background: #e7ece3; }
 .demo figure { width: min(100%, 17rem); margin: 0; justify-self: center; }
-.demo img { display: block; width: 100%; height: auto; aspect-ratio: 1.8; object-fit: cover; object-position: top; border: 1px solid var(--line); border-radius: .2rem; box-shadow: 0 .27rem .75rem #253b2c23; }
+.demo figure a { display: block; aspect-ratio: 6 / 5; overflow: hidden; border: 1px solid var(--line); border-radius: .2rem; box-shadow: 0 .27rem .75rem #253b2c23; }
+.demo img { display: block; width: 250%; height: auto; }
 .demo figcaption { font-size: .85rem; margin-top: .4rem; color: #4e5b50; }
 #featured-prints ul { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
 #featured-prints li { padding: 1.1rem; border-top: 3px solid var(--green); border-radius: .25rem; background: var(--paper); overflow-wrap: anywhere; }

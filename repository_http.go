@@ -178,7 +178,7 @@ func (jobs *repositoryJobs) submitHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	options := editionOptions{CoverColor: submission.GetCoverColor(), Mode: submission.GetEdition(), Include: submission.GetIncludePaths(), Exclude: submission.GetExcludePaths()}
-	if err := options.validate(); err != nil {
+	if err := options.validate(slug); err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}

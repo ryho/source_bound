@@ -67,20 +67,20 @@
     <section id="recovery-demo" class="panel demo" aria-labelledby="demo-heading">
       <div>
         <h2 id="demo-heading">From page back to file</h2>
-        <p>See the round trip in a five-page sample. Source Bound reads three page images, checks the recovered file against the checksum printed in the book, and gives you a ZIP.</p>
+        <p>Recover a Go file from three simulated scans. Source Bound reads the calibration, contents, and source pages, checks the file against the printed checksum, and gives you a ZIP.</p>
         <p class="demo-actions">
           <button id="recover-sample" type="button" aria-describedby="recover-status">Recover sample file</button>
-          <a href="sample/recovery-sample.pdf">Read the sample PDF</a>
+          <a href="sample/simulated-scans.pdf">View the simulated scans (PDF)</a>
         </p>
         <div id="sample-result">
           <p id="recover-status" role="status"></p>
           <a download="recovered.zip" hidden>Download recovered ZIP</a>
         </div>
-        <p class="muted">The demo uses images rendered from the PDF. To try it on paper, print pages 3–5 at actual size and scan them at 300 DPI in grayscale.</p>
+        <p class="muted">Each page sits at a different position on a simulated scanner bed. Source Bound finds the paper edges before reading the text. For a physical test, print pages 4–6 of the <a href="sample/recovery-sample.pdf">original PDF</a> at actual size and scan them at 300 DPI in grayscale.</p>
       </div>
       <figure>
-        <img src="sample/05-source.png" width="2550" height="3300" alt="Printed source page for examples/greeting.go">
-        <figcaption>Source listing · page 5</figcaption>
+        <a href="sample/06-source.jpg"><img src="sample/06-source.jpg" width="2700" height="3450" alt="View the full-resolution simulated scan of examples/greeting.go"></a>
+        <figcaption>Simulated scan · click to view full page</figcaption>
       </figure>
     </section>
 

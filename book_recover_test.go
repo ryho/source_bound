@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/draw"
 	"io"
 	"io/fs"
 	"mime/multipart"
@@ -14,12 +16,37 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
 )
+
+func TestScanBounds(t *testing.T) {
+	bed := image.Rect(10, 20, 500, 650)
+	sheet := image.Rect(32, 60, 457, 610)
+	for _, tc := range []struct {
+		name        string
+		paper, want image.Rectangle
+	}{
+		{"off center", sheet, sheet},
+		{"full frame", bed, bed},
+		{"partial border", sheet.Add(image.Pt(-22, 0)), bed},
+		{"wrong proportions", image.Rect(32, 60, 457, 575), bed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scan := image.NewGray(bed)
+			draw.Draw(scan, tc.paper, image.White, image.Point{}, draw.Src)
+			// Isolated bright marks on the bed should not change the detected edge.
+			draw.Draw(scan, image.Rect(12, 330, 17, 340), image.White, image.Point{}, draw.Src)
+			if got := scanBounds(scan); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestDenseBookScanRoundTrip(t *testing.T) {
 	tool, err := exec.LookPath("pdftoppm")
@@ -42,14 +69,15 @@ func TestDenseBookScanRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefix := filepath.Join(dir, "page")
-	if output, err := exec.Command(tool, "-f", "3", "-gray", "-r", "300", "-png", pdf, prefix).CombinedOutput(); err != nil {
+	if output, err := exec.Command(tool, "-f", strconv.Itoa(bookCalibrationPage), "-gray", "-r", "300", "-png", pdf, prefix).CombinedOutput(); err != nil {
 		t.Fatalf("rasterize: %v: %s", err, output)
 	}
 	scans, err := filepath.Glob(prefix + "-*.png")
-	if err != nil || len(scans) < 5 {
+	if err != nil || len(scans) < 5+bookClosingPages {
 		t.Fatalf("expected calibration and multiple source pages, got %v (%v)", scans, err)
 	}
-	upload, contentType := scanUpload(t, scans)
+	// The closing letter is not part of the recovery data.
+	upload, contentType := scanUpload(t, scans[:len(scans)-bookClosingPages])
 	request := httptest.NewRequest(http.MethodPost, "/v1/recover-book", upload)
 	request.Header.Set("Content-Type", contentType)
 	response := httptest.NewRecorder()
@@ -105,7 +133,7 @@ func scanUpload(t *testing.T, scans []string) (*bytes.Buffer, string) {
 
 func TestHomepageRecovery(t *testing.T) {
 	upload, contentType := scanUpload(t, []string{
-		"site/sample/03-calibration.png", "site/sample/04-contents.png", "site/sample/05-source.png",
+		"site/sample/04-calibration.jpg", "site/sample/05-contents.jpg", "site/sample/06-source.jpg",
 	})
 	const path = "/v1/recover-book"
 	event := events.APIGatewayV2HTTPRequest{

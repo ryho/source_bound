@@ -20,9 +20,9 @@ type editionOptions struct {
 const sourceEdition = "source"
 const fullEdition = "full"
 
-func (options *editionOptions) validate() error {
+func (options *editionOptions) validate(project string) error {
 	if options.CoverColor == "" {
-		options.CoverColor = defaultCoverColor
+		options.CoverColor = projectCoverColor(project)
 	}
 	if _, ok := coverColors[options.CoverColor]; !ok {
 		return errors.New("unknown cover color")

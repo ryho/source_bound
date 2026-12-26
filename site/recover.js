@@ -74,10 +74,10 @@
 
   const sample = recoveryControl(demoButton, document.querySelector('#sample-result'));
   demoButton.addEventListener('click', () => {
-    sample.recover(signal => Promise.all(['03-calibration.png', '04-contents.png', '05-source.png'].map(async name => {
+    sample.recover(signal => Promise.all(['04-calibration.jpg', '05-contents.jpg', '06-source.jpg'].map(async name => {
       const response = await fetch('sample/' + name, { signal });
       if (!response.ok) throw new Error('Could not load the sample pages. Try again.');
-      return new File([await response.blob()], name, { type: 'image/png' });
+      return new File([await response.blob()], name, { type: 'image/jpeg' });
     })), 'Reading the sample pages…', 'Recovered examples/greeting.go. Its checksum matches the one printed in the book.');
   });
 })();

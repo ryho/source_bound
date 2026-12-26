@@ -54,13 +54,15 @@ function coverPicker(form, history, archive) {
   sample.append(ring);
  }
  const choices = field.querySelector('.cover-choices');
+ const selected = Object.hasOwn(coverPalette, history.DefaultCoverColor) ? history.DefaultCoverColor : 'forest';
+ preview.style.background = coverPalette[selected][1];
  for (const [value, [label, color]] of Object.entries(coverPalette)) {
   const option = el('label', undefined, choices);
   const input = el('input', undefined, option);
   input.type = 'radio';
   input.name = 'coverColor';
   input.value = value;
-  input.checked = value === 'forest';
+  input.checked = value === selected;
   input.style.setProperty('--cover', color);
   option.append(label);
   input.addEventListener('change', () => { preview.style.background = color; });

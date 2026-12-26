@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"fmt"
 	"math"
@@ -25,6 +26,17 @@ const ivory rgb = 0xf9edd2
 var coverColors = map[string]rgb{
 	"forest": 0x103c33, "burgundy": 0x521f2b, "midnight": 0x14263f, "charcoal": 0x252525,
 	"teal": 0x192e36, "aubergine": 0x38263c, "espresso": 0x392a23, "olive": 0x343c24,
+}
+
+// Keep this order stable. The project selects a color independently of
+// the revision and volume used for the ornament.
+func projectCoverColor(project string) string {
+	colors := [...]string{"forest", "burgundy", "midnight", "charcoal", "teal", "aubergine", "espresso", "olive"}
+	if !isZipSource(project) {
+		project = strings.ToLower(project)
+	}
+	digest := sha256.Sum256([]byte(project))
+	return colors[int(digest[0])%len(colors)]
 }
 
 func roman(n int) string {
@@ -177,12 +189,15 @@ func libraryCover(e repositoryEdition, n, total, pages int) ([]byte, error) {
 		f(703, 16, gold, strings.ToUpper(e.committed.UTC().Format("January 2006")))
 	}
 	back := func(y float64, z int, c rgb, s string) { center(paperbackBleed, y, z, c, s) }
-	o.draw(p, paperbackBleed+306, paperbackBleed+173, 76, gold)
-	back(292, 20, gold, o.name)
-	back(357, 21, ivory, "This book preserves a snapshot of the source code.")
-	back(390, 18, ivory, "Scan the calibration, contents and source pages to recover")
-	back(414, 18, ivory, "the original files and verify their checksums.")
-	back(448, 16, gold, "usesourcebound.com/#book-recovery")
+	o.draw(p, paperbackBleed+306, paperbackBleed+145, 65, gold)
+	back(243, 17, gold, o.name)
+	back(294, 23, ivory, "Software deserves the freedom of the printed word.")
+	back(331, 18, ivory, "This volume preserves source code in a form you can read,")
+	back(354, 18, ivory, "own, and pass from one person to another.")
+	back(389, 18, gold, "No account. No registration. No remote revocation.")
+	back(435, 17, ivory, "Scan the calibration, contents, and source pages to recover")
+	back(457, 17, ivory, "the original files and verify their checksums.")
+	back(483, 16, gold, "usesourcebound.com/#book-recovery")
 	back(520, 18, ivory, repositorySourceURL(e.repository))
 	digest, date := "Commit ", "Committed "
 	if isZipSource(e.repository) {

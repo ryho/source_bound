@@ -16,7 +16,7 @@ func TestSelectSourceEdition(t *testing.T) {
 		{name: "docs/design.md"}, {name: "LICENSE"}, {name: "ChangeLog"},
 	}
 	options := editionOptions{Include: []string{"test/test_core.py"}, Exclude: []string{"docs/usage.md"}}
-	if err := options.validate(); err != nil || options.Mode != sourceEdition {
+	if err := options.validate("owner/project"); err != nil || options.Mode != sourceEdition {
 		t.Fatalf("invalid default options: %+v (%v)", options, err)
 	}
 	selected, omitted, err := selectEditionFiles(files, options)

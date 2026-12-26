@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"image"
+	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"math"
 	"math/bits"
+	"slices"
 	"strings"
 
 	_ "golang.org/x/image/bmp"
@@ -85,9 +87,51 @@ func distance(a, b *glyph, cutoff int) int {
 	return sum
 }
 
-func normalizeScan(scan image.Image) (*image.Gray, error) {
+func letterAspect(b image.Rectangle) bool {
+	return !b.Empty() && math.Abs(float64(b.Dx())/float64(b.Dy())-float64(pageWidth)/pageHeight) <= 0.008
+}
+
+// Detect a light sheet surrounded by a darker scanner bed. Sample away from
+// corners and use median edges so dust and printed marks don't set the crop.
+// Require all four margins and Letter proportions before changing the grid.
+func scanBounds(scan image.Image) image.Rectangle {
 	b := scan.Bounds()
-	if b.Empty() || math.Abs(float64(b.Dx())/float64(b.Dy())-float64(pageWidth)/pageHeight) > 0.008 {
+	if b.Dx() < 100 || b.Dy() < 100 {
+		return b
+	}
+	edge := func(origin, along, inward image.Point, span, depth int) int {
+		var offsets [17]int
+		for i := range offsets {
+			p := origin.Add(along.Mul((i + 2) * span / (len(offsets) + 3)))
+			for d := 0; d < depth/6; d++ {
+				if color.GrayModel.Convert(scan.At(p.X, p.Y)).(color.Gray).Y >= 175 {
+					offsets[i] = d
+					break
+				}
+				p = p.Add(inward)
+			}
+		}
+		slices.Sort(offsets[:])
+		return offsets[len(offsets)/2]
+	}
+	x, y := image.Pt(1, 0), image.Pt(0, 1)
+	left := edge(b.Min, y, x, b.Dy(), b.Dx())
+	if left == 0 {
+		return b
+	}
+	right := edge(image.Pt(b.Max.X-1, b.Min.Y), y, x.Mul(-1), b.Dy(), b.Dx())
+	top := edge(b.Min, x, y, b.Dx(), b.Dy())
+	bottom := edge(image.Pt(b.Min.X, b.Max.Y-1), x, y.Mul(-1), b.Dx(), b.Dy())
+	sheet := image.Rectangle{Min: b.Min.Add(image.Pt(left, top)), Max: b.Max.Sub(image.Pt(right, bottom))}
+	if min(right, top, bottom) > 0 && letterAspect(sheet) {
+		return sheet
+	}
+	return b
+}
+
+func normalizeScan(scan image.Image) (*image.Gray, error) {
+	b := scanBounds(scan)
+	if !letterAspect(b) {
 		return nil, errors.New("expected an upright, uncropped US Letter image")
 	}
 	page := image.NewGray(image.Rect(0, 0, pageWidth*pixelsPerPoint, pageHeight*pixelsPerPoint))

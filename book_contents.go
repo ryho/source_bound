@@ -1,5 +1,7 @@
 package main
 
+const bookCalibrationPage = 4
+const bookClosingPages = 1
 const bookContentsRows = 56
 const bookContentsTop = 122
 const bookContentsHeader = "SB3 CONTENTS"
@@ -23,5 +25,5 @@ func bookContentsRowCount(entries []bookEntry) int {
 }
 
 func bookFrontPagesForRows(rows int) int {
-	return 3 + (rows+bookContentsRows-1)/bookContentsRows
+	return bookCalibrationPage + (rows+bookContentsRows-1)/bookContentsRows
 }

@@ -20,9 +20,9 @@ func (jobs *repositoryJobs) history(ctx context.Context, slug string) (any, erro
 		return nil, err
 	}
 	data := struct {
-		Repository, RepositoryURL string
-		Prints                    []historyPrint
-	}{Repository: slug, RepositoryURL: repositorySourceURL(slug)}
+		Repository, RepositoryURL, DefaultCoverColor string
+		Prints                                       []historyPrint
+	}{Repository: slug, RepositoryURL: repositorySourceURL(slug), DefaultCoverColor: projectCoverColor(slug)}
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
 		if _, archive := zipSource(slug); (archive && r.Repository != slug) || (!archive && !strings.EqualFold(r.Repository, slug)) {

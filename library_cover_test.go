@@ -20,8 +20,22 @@ import (
 
 func TestLibraryColorSelection(t *testing.T) {
 	var defaults editionOptions
-	if err := defaults.validate(); err != nil || defaults.CoverColor != "forest" {
+	if err := defaults.validate("Ryho/Source_Bound"); err != nil || defaults.CoverColor != "aubergine" {
 		t.Fatal(err, defaults)
+	}
+	if defaults.CoverColor != projectCoverColor("ryho/source_bound") {
+		t.Fatal("repository casing changed the color")
+	}
+	seen := map[string]bool{}
+	for i := range 128 {
+		color := projectCoverColor(fmt.Sprintf("https://example.org/project-%d.zip", i))
+		if _, ok := coverColors[color]; !ok {
+			t.Fatalf("unknown project color %q", color)
+		}
+		seen[color] = true
+	}
+	if len(seen) != len(coverColors) {
+		t.Fatalf("incomplete project palette: %v", seen)
 	}
 	if len(coverColors) != 8 {
 		t.Fatal("unexpected palette")
@@ -39,7 +53,7 @@ func TestLibraryColorSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		options := editionOptions{CoverColor: request.GetCoverColor()}
-		if err := options.validate(); err != nil {
+		if err := options.validate("ryho/source_bound"); err != nil {
 			t.Fatal(err)
 		}
 		data, err := json.Marshal(options)
@@ -126,6 +140,22 @@ func TestLibraryCoverAndTitle(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := strings.Join(strings.Fields(string(data)), " ")
+		if name == "interior" {
+			leaves := strings.Split(string(data), "")
+			if len(leaves) < 7 {
+				t.Fatalf("expected at least seven pages, got %d", len(leaves))
+			}
+			for i, want := range []string{"No permission is required to turn the page.", "The contributors to this project.", "In 1995, MIT Press", "Scan calibration", "Table of contents", "example.go", "To a Future Reader"} {
+				if !strings.Contains(leaves[i], want) {
+					t.Errorf("page %d missing %q", i+1, want)
+				}
+			}
+			if !strings.Contains(leaves[6], "Liberation Serif") {
+				t.Error("closing page missing typesetting credits")
+			}
+		} else if !strings.Contains(text, "Software deserves the freedom of the printed word.") || !strings.Contains(text, "verify their checksums") {
+			t.Errorf("%s missing mission or recovery instructions", name)
+		}
 		if name == "single" {
 			if strings.Contains(text, "Volume") || strings.Contains(text, "Vol.") {
 				t.Errorf("unexpected numbering: %s", text)

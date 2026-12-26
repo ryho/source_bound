@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"time"
 
 	"github.com/signintech/gopdf"
 	"golang.org/x/image/font/gofont/gomono"
@@ -131,12 +132,17 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 		pdf.SetXY(x+bleed, baseline+bleed)
 		return pdf.Text(text)
 	}
+	if edition.generated.IsZero() {
+		copyEdition := *edition
+		copyEdition.generated = time.Now().UTC()
+		edition = &copyEdition
+	}
 	var frontPages int
 	frontPages, err = addBookFrontMatter(&pdf, label, *edition, bookGrid, contents, pages, volume, volumes, bleed, len(appendix))
 	if err != nil {
 		return nil, err
 	}
-	totalPages := frontPages + len(pages) + len(appendix) + padding
+	totalPages := frontPages + len(pages) + len(appendix) + padding + bookClosingPages
 	split := noticesAfter(contents)
 	for i := 0; i <= len(pages); i++ {
 		if i == split {
@@ -223,6 +229,9 @@ func renderPages(pages []sourcePage, contents []bookEntry, edition *repositoryEd
 	}
 	for range padding {
 		pdf.AddPage()
+	}
+	if err := addFutureReader(&pdf, bleed, makeOrnament(edition.repository, edition.sha, volume), edition.generated.UTC().Year()); err != nil {
+		return nil, err
 	}
 	return pdf.GetBytesPdfReturnErr()
 }

@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/signintech/gopdf"
+	"golang.org/x/image/font/gofont/goitalic"
 )
 
 type bookEntry struct {
@@ -116,10 +117,26 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	} else if err := drawCoverArtwork(pdf, edition.artwork, bookLeft+bleed, 351+bleed, bookRight-bookLeft, 242); err != nil {
 		return 0, err
 	}
-	rule(675)
-	center(712, 15, branch+"  /  "+edition.committed.Format("Jan 2, 2006"))
+	rule(694)
+	center(726, 15, branch+"  /  "+edition.committed.Format("Jan 2, 2006"))
 	if title.err != nil {
 		return 0, title.err
+	}
+
+	const epigraph = "No permission is required to turn the page."
+	if err := pdf.AddTTFFontData("GoItalic", goitalic.TTF); err != nil {
+		return 0, err
+	}
+	if err := pdf.SetFont("GoItalic", "", 13); err != nil {
+		return 0, err
+	}
+	width, err := pdf.MeasureTextWidth(epigraph)
+	if err != nil {
+		return 0, err
+	}
+	pdf.SetXY(bleed+(pageWidth-width)/2, bleed+670)
+	if err := pdf.Text(epigraph); err != nil {
+		return 0, err
 	}
 
 	pdf.AddPage()
@@ -135,8 +152,14 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 	if err != nil {
 		return 0, err
 	}
-	rule(332)
-	rule(472)
+	countLabel := func(n int, noun string) string {
+		if n != 1 {
+			noun += "s"
+		}
+		return strconv.Itoa(n) + " " + noun
+	}
+	rule(302)
+	rule(432)
 	if err := writeLines(
 		bookLine{bookLeft, 103, 34, "About this edition"},
 		bookLine{bookLeft, 146, 17, sourceHeading},
@@ -148,21 +171,31 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		bookLine{valueX, 218, 10, edition.sha},
 		bookLine{bookLeft, 240, 10, dateLabel},
 		bookLine{valueX, 240, 12, humanTimestamp(edition.committed)},
-		bookLine{bookLeft, 498, 17, "Made with Source Bound"},
-		bookLine{bookLeft, 526, 12, "Created by Ryan Hollis"},
-		bookLine{bookLeft, 546, 11, "usesourcebound.com"},
-		bookLine{bookLeft, 566, 11, "github.com/ryho/source_bound"},
-		bookLine{bookLeft, 358, 17, "Recovering the source"},
-		bookLine{bookLeft, 386, 11, "1. Scan calibration page 3, contents, and source pages at 300 DPI in grayscale."},
-		bookLine{bookLeft, 406, 11, "2. Put the calibration scan first, then contents pages in printed order."},
-		bookLine{bookLeft, 426, 11, "3. Use recover-book --zip to restore files and verify their checksums."},
-		bookLine{bookLeft, 267, 11, fmt.Sprintf("%d text files · %d source pages", len(contents), len(sourcePages))},
+		bookLine{bookLeft, 458, 17, "Publication details"},
+		bookLine{bookLeft, 481, 10, "AUTHORS"},
+		bookLine{valueX, 481, 11, "The contributors to this project."},
+		bookLine{bookLeft, 501, 10, "PUBLISHER"},
+		bookLine{valueX, 501, 11, "Prepared independently by Source Bound on " + edition.generated.UTC().Format("January 2, 2006") + "."},
+		bookLine{bookLeft, 521, 10, "COPYRIGHT"},
+		bookLine{valueX, 521, 11, "Copyright remains with the respective rights holders."},
+		bookLine{valueX, 536, 11, "The original license terms apply to the material reproduced here."},
+		bookLine{bookLeft, 561, 10, "ISBN"},
+		bookLine{valueX, 561, 11, "None assigned. The hash above identifies the original source."},
+		bookLine{bookLeft, 581, 10, "PRODUCTION"},
+		bookLine{valueX, 581, 11, "Typeset automatically with Source Bound, created by Ryan Hollis."},
+		bookLine{valueX, 597, 10, "usesourcebound.com"},
+		bookLine{valueX + 120, 597, 10, "github.com/ryho/source_bound"},
+		bookLine{bookLeft, 328, 17, "Recovering the source"},
+		bookLine{bookLeft, 356, 11, fmt.Sprintf("1. Scan calibration page %d, contents, and source pages at 300 DPI in grayscale.", bookCalibrationPage)},
+		bookLine{bookLeft, 376, 11, "2. Put the calibration scan first, then contents pages in printed order."},
+		bookLine{bookLeft, 396, 11, "3. Use recover-book --zip to restore files and verify their checksums."},
+		bookLine{bookLeft, 267, 11, countLabel(len(contents), "text file") + " · " + countLabel(len(sourcePages), "source page")},
 		bookLine{bookRight - 12, 745, 10, "2"},
 	); err != nil {
 		return 0, err
 	}
 	if volumes > 1 {
-		if err := label(bookLeft, 446, 11, "For files spanning volumes, scan their pages from every volume."); err != nil {
+		if err := label(bookLeft, 416, 11, "For files spanning volumes, scan their pages from every volume."); err != nil {
 			return 0, err
 		}
 	}
@@ -172,17 +205,17 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 		}
 	}
 	if art := edition.artwork; art == nil {
-		rule(600)
-		if err := writeLines(bookLine{bookLeft, 626, 17, "Cover ornament"}, bookLine{bookLeft, 654, 12, orn.name}, bookLine{bookLeft, 674, 11, "The source address, revision and volume number determine the pattern."}); err != nil {
+		rule(615)
+		if err := writeLines(bookLine{bookLeft, 641, 17, "Cover ornament"}, bookLine{bookLeft, 669, 12, orn.name}, bookLine{bookLeft, 689, 11, "The source address, revision and volume number determine the pattern."}); err != nil {
 			return 0, err
 		}
 	} else {
-		rule(600)
+		rule(615)
 		artLines := []bookLine{
-			{bookLeft, 626, 17, "Cover artwork"},
-			{bookLeft, 654, 12, art.Title},
-			{bookLeft, 674, 10, art.Artist + ", " + art.Date},
-			{bookLeft, 694, 9, "National Gallery of Art · Index of American Design · Public domain · " + art.Accession + " · NGA " + art.ID},
+			{bookLeft, 641, 17, "Cover artwork"},
+			{bookLeft, 669, 12, art.Title},
+			{bookLeft, 689, 10, art.Artist + ", " + art.Date},
+			{bookLeft, 709, 9, "National Gallery of Art · Index of American Design · Public domain · " + art.Accession + " · NGA " + art.ID},
 		}
 		for _, line := range artLines {
 			text, err := fit(line.text, line.size, bookRight-bookLeft)
@@ -193,13 +226,16 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 				return 0, err
 			}
 		}
-		pdf.AddExternalLink(art.sourceURL(), bookLeft+bleed, 640+bleed, bookRight-bookLeft, 58)
+		pdf.AddExternalLink(art.sourceURL(), bookLeft+bleed, 655+bleed, bookRight-bookLeft, 58)
 	}
 	pdf.AddExternalLink(repositoryURL, valueX+bleed, 161+bleed, bookRight-valueX, 18)
 	pdf.AddExternalLink(commitURL, valueX+bleed, 206+bleed, bookRight-valueX, 16)
-	pdf.AddExternalLink("https://usesourcebound.com", bookLeft+bleed, 533+bleed, bookRight-bookLeft, 18)
-	pdf.AddExternalLink("https://github.com/ryho/source_bound", bookLeft+bleed, 553+bleed, bookRight-bookLeft, 18)
+	pdf.AddExternalLink("https://usesourcebound.com", valueX+bleed, 585+bleed, 105, 15)
+	pdf.AddExternalLink("https://github.com/ryho/source_bound", valueX+120+bleed, 585+bleed, 155, 15)
 
+	if err := addPublisherPreface(pdf, bleed, orn); err != nil {
+		return 0, err
+	}
 	pdf.AddPage()
 	if err := label(bookGridLeft, 66, 22, "Scan calibration"); err != nil {
 		return 0, err
@@ -238,7 +274,7 @@ func addBookFrontMatter(pdf *gopdf.GoPdf, label func(float64, float64, int, stri
 			if err := label(bookGridLeft, 110, 9, "P  File path     H  File ID, SHA-256, and page range"); err != nil {
 				return 0, err
 			}
-			if err := label(bookRight-18, 745, 10, strconv.Itoa(4+i/bookContentsRows)); err != nil {
+			if err := label(bookRight-18, 745, 10, strconv.Itoa(bookCalibrationPage+1+i/bookContentsRows)); err != nil {
 				return 0, err
 			}
 		}
