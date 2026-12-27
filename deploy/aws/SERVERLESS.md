@@ -151,7 +151,7 @@ billable resources. Review the SAM changeset before executing it.
 Read SiteURL and WebsiteBucket from the stack outputs. Upload the frontend:
 
 ```sh
-aws s3 sync site/ s3://YOUR-WEBSITE-BUCKET/ --cache-control 'public,max-age=300'
+aws s3 sync site/ s3://YOUR-WEBSITE-BUCKET/ --exclude '*.go' --cache-control 'public,max-age=300'
 ```
 
 Update the stack's PublicURL parameter to its SiteURL. Use the same URL for the

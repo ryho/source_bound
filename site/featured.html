@@ -12,6 +12,8 @@
   <meta name="description" content="Browse featured source code books, explore their repositories, and see the print history of each project.">
   <link rel="canonical" href="https://usesourcebound.com/featured.html">
   <link rel="stylesheet" href="footer.css">
+  <link rel="stylesheet" href="covers.css">
+  <script src="covers.js" defer></script>
   <script src="config.js"></script>
   <script src="footer.js" defer></script>
   <script src="featured.js" defer></script>
@@ -23,7 +25,7 @@
     <nav aria-label="Main navigation">
       <a href="featured.html" aria-current="page">Books</a>
       <a href="index.html#lookup">Make a book</a>
-      <a href="index.html#book-recovery">Recover</a>
+      <a href="/book-recovery">Recover</a>
       <a href="faq.html">FAQ</a>
     </nav>
   </header>
@@ -31,7 +33,11 @@
     <section id="featured-prints" aria-labelledby="featured-heading">
       <h1 id="featured-heading">Featured books</h1>
       <p id="featured-status" class="muted" role="status">Loading featured books…</p>
-      <ul></ul>
+      <ul class="book-list"></ul>
+    </section>
+    <section class="panel" aria-labelledby="make-book-heading">
+      <h2 id="make-book-heading">Know a project that belongs here?</h2>
+      <a class="primary-link" href="index.html#lookup">Make your own book</a>
     </section>
   </main>
 </body>

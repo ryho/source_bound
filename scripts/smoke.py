@@ -31,10 +31,10 @@ def request_json(url, payload=None, headers=None):
 
 
 def wait_for_snapshot(base, repository):
-    job = request_json(base + "/v1/repositories", {"repositoryUrl": repository, "edition": "full"})
+    job = request_json(base + "/v1/snapshots", {"repositoryUrl": repository, "edition": "full"})
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        job = request_json(base + "/v1/repositories/" + job["id"])
+        job = request_json(base + "/v1/snapshots/" + job["id"])
         if job["status"] == "ready":
             return job
         if job["status"] == "failed":
@@ -122,7 +122,7 @@ def main():
     parser.add_argument("--checkout", action="store_true", help="also verify an unpaid Stripe sandbox session")
     args = parser.parse_args()
     base = args.base.rstrip("/")
-    job = (request_json(base + "/v1/repositories/" + urllib.parse.quote(args.snapshot, safe=""))
+    job = (request_json(base + "/v1/snapshots/" + urllib.parse.quote(args.snapshot, safe=""))
            if args.snapshot else wait_for_snapshot(base, args.repo))
     if job["status"] != "ready":
         raise RuntimeError("the snapshot has not finished rendering")
@@ -130,7 +130,7 @@ def main():
         raise SystemExit(f'{base}{job["permalink"]}: {job.get("licenseMessage", "PDF downloads are unavailable.")}')
     count = verify_volumes(base, job)
     history = request_json(base + "/v1/prints?" + urllib.parse.urlencode({"repository": job["repositoryUrl"]}))
-    if not any(run["URL"] == job["permalink"] for run in history.get("Prints", [])):
+    if not any(run["url"] == job["permalink"] for run in history.get("prints", [])):
         raise RuntimeError("the generated snapshot is missing from print history")
     if args.checkout:
         verify_checkout(base, job, count)

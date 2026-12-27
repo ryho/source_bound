@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon-167x167.png">
+  <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png">
+  <link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book recovery | Source Bound</title>
+  <meta name="description" content="Recover and verify source files from scans of your Source Bound book.">
+  <link rel="canonical" href="https://usesourcebound.com/book-recovery">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Book recovery | Source Bound">
+  <meta property="og:description" content="Recover and verify source files from scans of your Source Bound book.">
+  <meta property="og:url" content="https://usesourcebound.com/book-recovery">
+  <link rel="stylesheet" href="footer.css">
+  <script src="config.js"></script>
+  <script src="footer.js" defer></script>
+  <script src="recover.js" defer></script>
+  <link rel="stylesheet" href="home.css">
+</head>
+<body class="recovery-page">
+  <header class="masthead">
+    <a class="wordmark" href="./">Source Bound</a>
+    <nav aria-label="Main navigation">
+      <a href="featured.html">Books</a>
+      <a href="/#lookup">Make a book</a>
+      <a href="/book-recovery" aria-current="page">Recover</a>
+      <a href="faq.html">FAQ</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="book-recovery" class="panel" aria-labelledby="recover-heading">
+      <h1 id="recover-heading">Recover files from a printed book</h1>
+      <p>Scan full pages upright at 300 DPI in grayscale and save as PNG or JPEG. The web tool sends the scans to Source Bound for recovery. Put the calibration page first, then the table of contents pages in printed order, then all pages of the files you want to recover. Number the scan filenames in that order before selecting them.</p>
+      <form id="recover-form">
+        <label for="scan-file">Scan images (up to 10 files and 4 MiB total)</label>
+        <input id="scan-file" name="scans" type="file" accept="image/png,image/jpeg" multiple required>
+        <button type="submit">Recover ZIP</button>
+        <div id="upload-result">
+          <p role="status"></p>
+          <a download="recovered.zip" hidden>Download recovered ZIP</a>
+        </div>
+      </form>
+      <h2>Recover larger files with the command line</h2>
+      <p>Get the <a href="https://github.com/ryho/source_bound#build-the-recovery-cli">Source Bound CLI source code and build instructions on GitHub</a>.</p>
+      <p>Pass the calibration and contents scans first, followed by the source scans. Include every page of each file, even when it spans volumes.</p>
+      <pre><code>sourcebound recover-book --zip recovered.zip calibration.png contents.png scan-1.png scan-2.png</code></pre>
+    </section>
+  </main>
+</body>
+</html>

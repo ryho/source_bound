@@ -8,17 +8,6 @@
   --paper: #fcfbf6;
 }
 body { max-width: 68rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3rem) 2rem; }
-.masthead {
-  min-height: 4.5rem;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: .5rem 1.5rem;
-  border-bottom: 1px solid var(--line);
-}
-.masthead nav { display: flex; gap: .35rem 1.1rem; flex-wrap: wrap; }
-.wordmark { font: 1.55rem Georgia, serif; text-decoration: none; }
 h1, h2, h3 { line-height: 1.07; color: var(--green); }
 h1, h2 { font-family: Georgia, serif; font-weight: 500; }
 h1 { font-size: clamp(3.15rem, 6.5vw, 6rem); letter-spacing: -.045em; margin: 0; max-width: 15ch; }
@@ -26,7 +15,7 @@ h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); margin: 0 0 .5rem; }
 p { margin: .7rem 0 1rem; }
 a { color: var(--green); font-weight: 650; text-underline-offset: .15em; }
 .hero { margin: clamp(2.25rem, 6vw, 4rem) 0 2rem; }
-.primary-link { display: inline-block; padding: .65rem .9rem; border-radius: .25rem; background: var(--green); color: white; text-decoration: none; }
+.primary-link:not([hidden]) { display: inline-block; padding: .65rem .9rem; border-radius: .25rem; background: var(--green); color: white; text-decoration: none; }
 .hero > p { max-width: 53ch; font-size: clamp(1rem, 2vw, 1.22rem); }
 .hero p.hero-links, .demo-actions { display: flex; flex-wrap: wrap; gap: .5rem 1.15rem; align-items: center; max-width: none; font-size: 1rem; }
 .panel { padding: clamp(1.15rem, 3.5vw, 2.5rem); background: var(--paper); border: 1px solid var(--line); border-radius: .6rem; }
@@ -40,6 +29,30 @@ label { display: block; margin: .8rem 0 .4rem; }
 #lookup button, #recover-form button { margin-top: .8rem; }
 [role=status]:empty { margin: 0; }
 .muted { color: #4e5b50; }
+.recovery-page h1 {
+  font-size: clamp(2.25rem, 5vw, 4.25rem);
+  max-width: none;
+  text-wrap: balance;
+  margin-bottom: 1.25rem;
+}
+.recovery-page .panel > p { max-width: 68ch; }
+.recovery-page #recover-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1rem;
+  margin-top: 2rem;
+}
+.recovery-page #recover-form label,
+.recovery-page #upload-result { flex-basis: 100%; margin: 0; }
+.recovery-page #recover-form button { margin: 0; }
+.recovery-page #upload-result:has([role=status]:empty) { display: none; }
+.recovery-page h2 {
+  margin-top: clamp(2rem, 5vw, 3.5rem);
+  padding-top: clamp(1.5rem, 4vw, 2.5rem);
+  border-top: 1px solid var(--line);
+}
+.recovery-page pre { margin: 1.25rem 0 0; }
 .demo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(9rem, 1fr); gap: 1.5rem; align-items: center; background: #e7ece3; }
 .demo figure { width: min(100%, 17rem); margin: 0; justify-self: center; }
 .demo figure a { display: block; aspect-ratio: 6 / 5; overflow: hidden; border: 1px solid var(--line); border-radius: .2rem; box-shadow: 0 .27rem .75rem #253b2c23; }
@@ -47,9 +60,16 @@ label { display: block; margin: .8rem 0 .4rem; }
 .demo figcaption { font-size: .85rem; margin-top: .4rem; color: #4e5b50; }
 #featured-prints ul { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
 #featured-prints li { padding: 1.1rem; border-top: 3px solid var(--green); border-radius: .25rem; background: var(--paper); overflow-wrap: anywhere; }
+#featured-prints.panel li { border: 1px solid var(--line); border-top: 3px solid var(--green); background: #f3f1e9; }
 #featured-prints li :is(h2, h3) { font-family: Georgia, serif; font-size: 1.35rem; margin: 0 0 .5rem; }
 #featured-prints p { margin: .4rem 0; }
 #featured-prints .book-links { margin-top: .9rem; }
+#featured-more:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: .7rem; width: fit-content; margin: 1.25rem auto 0; padding: .8rem 1.4rem; font-size: 1.1rem; }
+#featured-more:hover { background: #193e30; }
+#featured-prints .book-list { grid-template-columns: minmax(0, 1fr); }
+#featured-prints .book-list li { border-top: 0; border-left: 3px solid var(--green); padding: clamp(1.1rem, 3vw, 1.75rem); }
+#featured-prints .book-list h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
+#featured-prints .book-list p { max-width: 72ch; }
 .story > p, .story blockquote { max-width: 68ch; }
 .story blockquote { margin: 1.25rem 0; padding: .1rem 1rem; border-left: 3px solid var(--green); }
 .story blockquote p { font: 1.25rem/1.45 Georgia, serif; }

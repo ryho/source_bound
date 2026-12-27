@@ -10,6 +10,15 @@
   <nav><a href="/">Source Bound</a> · <a href="/admin/licenses">License reviews</a> · <a href="/admin/orders">Fulfillment orders</a></nav>
   <h1>Featured prints</h1>
   <p>The <a href="/featured.html">featured books page</a> lists all available books in this order. The first three also appear on the homepage. Only ready print runs approved for distribution appear publicly.</p>
+  <article>
+    <form method="post">
+      <input type="hidden" name="review_token" value="{{.Token}}">
+      <label for="featured-json">Featured books JSON</label>
+      <p>Copy this list or paste a replacement. Each book needs a repository link and SHA. Include the snapshot ID when several editions match. Importing replaces the entire list in the order shown. An empty array clears it.</p>
+      <textarea id="featured-json" name="books" rows="12" style="width:100%;box-sizing:border-box" required spellcheck="false">{{.BooksJSON}}</textarea>
+      <button name="action" value="import">Replace featured books</button>
+    </form>
+  </article>
   {{if .Featured}}
     <ol>
     {{range .Featured}}

@@ -11,12 +11,20 @@
   <script src="footer.js" defer></script>
 </head>
 <body>
-  <nav><a href="index.html">Source Bound</a></nav>
+  <header class="masthead">
+    <a class="wordmark" href="./">Source Bound</a>
+    <nav aria-label="Main navigation">
+      <a href="featured.html">Books</a>
+      <a href="index.html#lookup">Make a book</a>
+      <a href="/book-recovery">Recover</a>
+      <a href="faq.html" aria-current="page">FAQ</a>
+    </nav>
+  </header>
   <main>
     <h1>Frequently Asked Questions</h1>
 
     <h2>What is Source Bound?</h2>
-    <p>Source Bound turns a GitHub repository or source ZIP file into a printed book, using the <a href="https://www.lulu.com/sell/sell-on-your-site/print-api">Lulu Print on Demand API</a>. Each book captures a specific version of a project, with formatted source code, a table of contents, and information needed to recover the original files from scans.</p>
+    <p>Source Bound turns a GitHub repository into a printed book, using the <a href="https://www.lulu.com/sell/sell-on-your-site/print-api">Lulu Print on Demand API</a>. Each book captures a specific version of a project, with formatted source code, a table of contents, and information needed to recover the original files from scans.</p>
 
     <h2>Why put software on paper?</h2>
 <p>Code is speech, but software living on someone else's server is one compliance mandate, takedown notice, or registry requirement away from disappearing. Putting it in ink on paper asserts First Amendment protection in a form no politician wants to be seen banning or tracking, just like the printed PGP source code books of the 1990s.</p>

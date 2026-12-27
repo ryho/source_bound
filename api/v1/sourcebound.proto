@@ -4,11 +4,6 @@ package sourcebound.v1;
 
 option go_package = "sourcebound/api/v1;apiv1";
 
-message RenderMetadata {
-  // The page title. Defaults to the uploaded filename.
-  string title = 1;
-}
-
 message Error {
   string message = 1;
 }
@@ -20,6 +15,7 @@ message SubmitRepository {
   repeated string include_paths = 4;
   repeated string exclude_paths = 5;
   string cover_color = 6;
+  string book_title = 7;
 }
 
 message RepositoryLookup {
@@ -29,6 +25,7 @@ message RepositoryLookup {
   string commit_date = 4;
   RepositoryJob snapshot = 5;
   string ornament_path = 6;
+  string book_title = 7;
 }
 
 message RepositoryJob {
@@ -53,10 +50,176 @@ message RepositoryJob {
   string license_id = 18;
   string license_message = 19;
   string cover_color = 20;
+  string book_title = 21;
 }
 
 message RepositoryVolume {
   int32 number = 1;
   int32 pages = 2;
   string pdf_url = 3;
+}
+
+message SourceRequest { string url = 1; }
+message HistoryRequest { string repository = 1; }
+message IdRequest { string id = 1; }
+message RepositoryAbout { string description = 1; }
+
+message ContactRequest {
+  string email = 1;
+  string order = 2;
+  string message = 3;
+  string website = 4;
+}
+
+message CoverPreview {
+  string owner = 1;
+  string name = 2;
+  string color = 3;
+  string ornament_path = 4;
+  string date = 5;
+  int32 volumes = 6;
+}
+
+message SnapshotView {
+  RepositoryJob job = 1;
+  string repository = 2;
+  bool license_review_required = 3;
+  int32 print_file_count = 4;
+  repeated int32 print_page_counts = 5;
+  CoverPreview cover_preview = 6;
+  bool checkout_available = 7;
+  bool sandbox = 8;
+  string pricing_mode = 9;
+  bool quote_shipping = 10;
+  bool show_admin_link = 11;
+}
+
+message RepositoryHistory {
+  string repository = 1;
+  string repository_url = 2;
+  string default_cover_color = 3;
+  repeated HistoryPrint prints = 4;
+}
+
+message HistoryPrint {
+  string url = 1;
+  string status = 2;
+  string date = 3;
+  string timestamp = 4;
+  string sha = 5;
+  string branch = 6;
+  string edition = 7;
+  string cover_color = 8;
+  string license_label = 9;
+  int32 volumes = 10;
+  bool license_review_required = 11;
+  CoverPreview cover_preview = 12;
+}
+
+message ListFeaturedRequest { bool covers = 1; }
+message FeaturedBooks { repeated FeaturedBook prints = 1; }
+
+message FeaturedBook {
+  string id = 1;
+  string repository = 2;
+  string repository_url = 3;
+  string edition = 4;
+  int32 volumes = 5;
+  string title = 6;
+  string subtitle = 7;
+  string description = 8;
+  CoverPreview cover_preview = 9;
+}
+
+message OrderView {
+  string id = 1;
+  string snapshot = 2;
+  string repository = 3;
+  string status = 4;
+  string subtotal = 5;
+  string shipping = 6;
+  string tax = 7;
+  string total = 8;
+  repeated int32 volumes = 9;
+  int32 copies = 10;
+  string print_option = 11;
+  bool refresh = 12;
+  string shipping_name = 13;
+  string created_at = 14;
+  repeated Shipment shipments = 15;
+}
+
+message Shipment {
+  string carrier = 1;
+  string tracking_number = 2;
+  repeated string tracking_urls = 3;
+}
+
+message PrintOptions {
+  repeated PrintOption options = 1;
+  repeated string bindings = 2;
+  string size = 3;
+  string paper = 4;
+  int32 max_copies = 5;
+}
+
+message PrintOption {
+  string id = 1;
+  string label = 2;
+}
+
+// URL-encoded fields are validated after binding. The path supplies id.
+message PrintRequest {
+  string id = 1;
+  string selection = 2;
+  repeated string volume = 3;
+  string copies = 4;
+  string print_option = 5;
+  string shipping_name = 6;
+  string shipping_phone = 7;
+  string shipping_line1 = 8;
+  string shipping_line2 = 9;
+  string shipping_city = 10;
+  string shipping_state = 11;
+  string shipping_zip = 12;
+  string shipping_level = 13;
+  string quote_id = 14;
+}
+
+message PriceLine {
+  int32 volume = 1;
+  int32 copies = 2;
+  int64 unit_cents = 3;
+  int64 total_cents = 4;
+  optional int32 pages = 5;
+}
+
+message BookEstimate {
+  bool estimated = 1;
+  int64 books_cents = 2;
+  repeated PriceLine lines = 3;
+  string print_option = 4;
+}
+
+message ShippingOption {
+  string level = 1;
+  string name = 2;
+  int64 cost_cents = 3;
+  string min_date = 4;
+  string max_date = 5;
+}
+
+message CheckoutQuote {
+  string quote_id = 1;
+  int64 expires_at = 2; // Unix seconds.
+  repeated PriceLine lines = 3;
+  string print_option = 4;
+  int64 books_cents = 5;
+  int64 shipping_cents = 6;
+  int64 tax_cents = 7;
+  int64 total_cents = 8;
+  string shipping_level = 9;
+  repeated ShippingOption shipping_options = 10;
+  bool sandbox = 11;
+  bool at_cost = 12;
 }

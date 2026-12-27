@@ -1,0 +1,9 @@
+.with-front-cover { display:grid; grid-template-columns:minmax(8rem, 11rem) minmax(0,1fr); gap:1.5rem; align-items:center; }
+.front-cover { display:block; width:100%; }
+.front-cover svg { display:block; }
+.front-cover:hover { outline:2px solid #285442; outline-offset:4px; }
+.cover-layout svg, .front-cover svg { width:100%; background:#103c33; font-family:"Times New Roman",serif; box-shadow:0 3px 8px #2223; }
+@media(max-width:600px) {
+ .with-front-cover { grid-template-columns:minmax(0,1fr); gap:1rem; }
+ .front-cover { max-width:10rem; justify-self:center; }
+}

@@ -19,6 +19,11 @@ Parameters:
     Type: String
     Default: ''
     Description: Private inbox for contact form messages. Confirm the SNS subscription.
+  OrderEmailFrom:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Za-z0-9._+-]+@usesourcebound[.]com$'
+    Description: Verified SES sender for live order confirmations and shipping notices. Leave empty to disable.
   OrderReviewEmail:
     Type: String
     Default: ''
@@ -121,6 +126,7 @@ Conditions:
   HasLiveSecrets: !And [!Condition LiveMode, !Not [!Equals [!Ref LiveSecretsParameter, '']]]
   HasWorkerFailureEmail: !Not [!Equals [!Ref WorkerFailureEmail, '']]
   HasContactEmail: !Not [!Equals [!Ref ContactEmail, '']]
+  HasOrderEmail: !And [!Condition LiveMode, !Not [!Equals [!Ref OrderEmailFrom, '']]]
   HasOrderReviewEmail: !Not [!Equals [!Ref OrderReviewEmail, '']]
   PaymentsEnabled: !Equals [!Ref EnablePayments, 'true']
   AdminEnabled: !Equals [!Ref EnableAdmin, 'true']
@@ -140,6 +146,7 @@ Globals:
         SOURCEBOUND_DYNAMODB_TABLE: !Ref Database
         SOURCEBOUND_S3_BUCKET: !Ref Artifacts
         SOURCEBOUND_PUBLIC_URL: !Ref PublicURL
+        SOURCEBOUND_ORDER_EMAIL_FROM: !If [HasOrderEmail, !Ref OrderEmailFrom, '']
         GO_API_HOST: !Ref PublicURL
         SOURCEBOUND_CORS_ORIGINS: !Ref PublicURL
         SOURCEBOUND_ENFORCE_LICENSE: 'true'
@@ -173,6 +180,7 @@ Resources:
         - {AttributeName: created, AttributeType: N}
         - {AttributeName: repoKey, AttributeType: S}
         - {AttributeName: work, AttributeType: S}
+        - {AttributeName: mail, AttributeType: S}
       KeySchema: [{AttributeName: pk, KeyType: HASH}]
       GlobalSecondaryIndexes:
         - IndexName: by-kind
@@ -180,6 +188,9 @@ Resources:
           Projection: {ProjectionType: ALL}
         - IndexName: by-repoKey
           KeySchema: [{AttributeName: repoKey, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
+          Projection: {ProjectionType: ALL}
+        - IndexName: by-mail
+          KeySchema: [{AttributeName: mail, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
           Projection: {ProjectionType: ALL}
         - IndexName: by-work
           KeySchema: [{AttributeName: work, KeyType: HASH}, {AttributeName: created, KeyType: RANGE}]
@@ -314,6 +325,14 @@ Resources:
         - DynamoDBStreamReadPolicy: {TableName: !Ref Database, StreamName: '*'}
         - SQSSendMessagePolicy: {QueueName: !GetAtt WorkerFailures.QueueName}
         - !If
+          - HasOrderEmail
+          - Statement:
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/usesourcebound.com'
+                Condition: {StringEquals: {'ses:FromAddress': !Ref OrderEmailFrom}}
+          - !Ref AWS::NoValue
+        - !If
           - HasOrderReviewEmail
           - Statement: [{Effect: Allow, Action: 'sns:Publish', Resource: !Ref OrderReviewTopic}]
           - !Ref AWS::NoValue
@@ -331,6 +350,7 @@ Resources:
             FilterCriteria:
               Filters:
                 - Pattern: '{"eventName":["INSERT","MODIFY"],"dynamodb":{"NewImage":{"work":{"S":["fulfill","review"]}}}}'
+                - Pattern: '{"eventName":["INSERT","MODIFY"],"dynamodb":{"NewImage":{"mail":{"S":["pending"]}}}}'
   FulfillmentLogs:
     Type: AWS::Logs::LogGroup
     Properties: {LogGroupName: !Sub '/aws/lambda/${FulfillmentFunction}', RetentionInDays: 7}
@@ -416,6 +436,14 @@ Resources:
           - !Ref AWS::NoValue
         - DynamoDBCrudPolicy: {TableName: !Ref Database}
         - S3CrudPolicy: {BucketName: !Ref Artifacts}
+        - !If
+          - HasOrderEmail
+          - Statement:
+              - Effect: Allow
+                Action: ses:SendEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/usesourcebound.com'
+                Condition: {StringEquals: {'ses:FromAddress': !Ref OrderEmailFrom}}
+          - !Ref AWS::NoValue
         - !If
           - HasOrderReviewEmail
           - Statement: [{Effect: Allow, Action: 'sns:Publish', Resource: !Ref OrderReviewTopic}]

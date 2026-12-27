@@ -73,6 +73,21 @@ Infrastructure changes may require additional permissions beyond routine deploys
   are ready. Verify the webhook and obtain a quote before placing an explicitly
   approved live order. Use staging for test payments.
 
+## Customer order emails
+
+For live checkout, verify `usesourcebound.com` in SES in the deployment region
+and obtain production access. Set `OrderEmailFrom=orders@usesourcebound.com`
+in the production parameter overrides only after verification. The default is
+empty. Sandbox checkout never queues customer mail. Keep link tracking disabled
+because order links contain a private token.
+
+Stripe handles receipts. Source Bound queues a confirmation on verified payment
+and a shipping notice when Lulu reports SHIPPED. The notification worker uses
+the sparse by-mail index and retries expired claims during scheduled refresh.
+A crash after SES accepts a message but before the worker records success can
+cause a duplicate. The customer email is held separately until the shipping
+notice succeeds. Orders paid before activation are excluded.
+
 ## Notifications
 
 Set `OrderReviewEmail` for paid orders needing review and `ContactEmail` for

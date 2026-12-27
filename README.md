@@ -5,6 +5,38 @@ Each print run captures a specific commit or archive and lays out the selected
 files as scannable text. You can download the PDFs, recover original source
 files from scans, or use the sandbox checkout to test a printed order.
 
+## Project structure
+
+The Go executable lives in `cmd/sourcebound`. The internal packages separate
+HTTP and Lambda adapters from the application services, PDF generation and
+provider integrations.
+
+| Directory | Responsibility |
+| --- | --- |
+| `cmd/sourcebound` | Executable entry point |
+| `api/v1` | Protobuf messages and HTTP service definitions |
+| `internal/app` | HTTP handlers, admin pages, Lambda dispatch and application wiring |
+| `internal/snapshot` | Snapshot records, render jobs, artifact access and license review state |
+| `internal/source` | GitHub and ZIP retrieval |
+| `internal/edition` | Source edition selection and configuration |
+| `internal/license` | License analysis and approval criteria |
+| `internal/book` | Interior layout, volume planning and scan recovery |
+| `internal/cover` | Library Edition covers, ornaments and hardcover conversion |
+| `internal/checkout` | Stripe configuration, sessions, signature verification and tax |
+| `internal/printing` | Print options, price calculation and shared shipping types |
+| `internal/fulfillment` | Lulu integration, paid order processing and reconciliation |
+| `internal/store` | DynamoDB records and artifact storage |
+| `internal/aws` | AWS settings and notifications |
+| `site/`, `web/`, `assets/` | Browser assets, admin templates and embedded fonts |
+
+The core packages do not depend on the HTTP application. Both local serving
+and Lambda run through the same application, and the protobuf contract remains
+the source of HTTP route definitions. The application wires together
+`snapshot.Service`, `checkout.Service`, and `fulfillment.Service`. Keep focused
+unit tests beside the package they exercise; HTTP, Lambda, and cross-service
+integration tests live in `internal/app`. Run tests from the repository root
+with `go test ./...`.
+
 ## Run locally
 
 You’ll need Go 1.26 or later and DynamoDB Local. In one terminal, from the
@@ -21,7 +53,7 @@ In another terminal, run the Go server:
 export SOURCEBOUND_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
 export SOURCEBOUND_DYNAMODB_TABLE=sourcebound
 export SOURCEBOUND_ARTIFACT_DIR=.sourcebound/artifacts
-go run . serve 127.0.0.1:8098
+go run ./cmd/sourcebound serve 127.0.0.1:8098
 ```
 
 Open [localhost:8098](http://127.0.0.1:8098/). The server creates the local
@@ -78,7 +110,7 @@ with the original repository paths.
 Run this from the repository root with Go 1.26 or later:
 
 ```sh
-go build -o sourcebound .
+go build -o sourcebound ./cmd/sourcebound
 ./sourcebound recover-book --zip recovered.zip calibration.png contents.png scan-1.png scan-2.png
 ```
 
@@ -108,9 +140,14 @@ the Lambda package, updates the stack, then publishes the site. Add
 ./deploy.sh staging --static
 ./deploy.sh production
 ./deploy.sh production --static
+./deploy.sh both
+./deploy.sh both --static
 ```
 
-Use an AWS profile authorized for the selected stack. See the
+With `both`, staging runs first. Production starts only after staging succeeds.
+A full deploy reuses the same Lambda build for both stacks.
+
+Use an AWS profile authorized for the selected stacks. See the
 [serverless deployment guide](deploy/aws/SERVERLESS.md) for initial setup and
 [production settings](deploy/aws/LIVE.md) for live payments and notifications.
 

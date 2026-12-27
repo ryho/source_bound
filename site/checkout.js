@@ -1,17 +1,18 @@
 async function checkoutPage() {
  const id=params.get('id');if(!id)throw new Error('Choose a book before starting checkout.');
- const job=await json('/v1/repositories/'+encodeURIComponent(id)+'/view');
- el('h1','Make it a book');el('p',job.repository);link('Back to the PDFs','snapshot.html?id='+encodeURIComponent(id));
- if(!job.checkoutAvailable){el('p',job.licenseMessage||'This book is not available for checkout yet.');return}
+ const view=await json('/v1/snapshots/'+encodeURIComponent(id)+'/view');
+ const {job}=view;
+ el('h1','Make it a book');el('p',view.repository);link('Back to the PDFs','snapshot.html?id='+encodeURIComponent(id));
+ if(!view.checkoutAvailable){el('p',job.licenseMessage||'This book is not available for checkout yet.');return}
  function orderWarning(parent) {
   const notice = el('p', undefined, parent);
   notice.className = 'order-warning';
   el('strong', 'Please don’t order a book yet.', notice);
   notice.append(' I haven’t tested the full printing and delivery process. This checkout accepts real payments.');
  }
- if(job.sandbox===false) orderWarning(app);
+ if(view.sandbox===false) orderWarning(app);
  const catalog=await json('/v1/print-options');
- if(job.sandbox!==false)el('p','Sandbox checkout — test payments and simulated printing only.').className='checkout-notice';
+ if(view.sandbox!==false)el('p','Sandbox checkout — test payments and simulated printing only.').className='checkout-notice';
  const form=el('form');form.className='print-checkout';
  form.innerHTML=`
  <fieldset><legend>1. Choose your volumes</legend><div class="volume-shortcuts"><button type="button" data-pick="first" class="secondary">First volume</button><button type="button" data-pick="all" class="secondary">All volumes</button></div><div class="volume-choices"></div><label>Copies of each selected volume <input name="copies" type="number" min="1" max="10" value="1" required></label><p class="book-count"></p></fieldset>
@@ -24,7 +25,7 @@ async function checkoutPage() {
  <label>Delivery service <select name="shipping_level" disabled><option value="">Enter your address to see services</option></select></label></fieldset>
  <button type="submit" hidden>Retry quote</button><p role="status" class="quote-status"></p>`;
  const choices=form.querySelector('.volume-choices');
- const volumes=job.printPageCounts?.length?job.printPageCounts.map((pages,i)=>({number:i+1,pages})):job.volumes||[];
+ const volumes=view.printPageCounts?.length?view.printPageCounts.map((pages,i)=>({number:i+1,pages})):job.volumes||[];
  for(const volume of volumes){const card=el('label',undefined,choices);card.className='volume-choice';const input=el('input',undefined,card);input.type='checkbox';input.name='volume';input.value=volume.number;input.checked=params.get('selection')==='all'||volume.number===1;el('span',`Volume ${volume.number} · ${volume.pages} pages`,card)}
  for(const [name,label,autocomplete,type,maxLength] of [['name','Full name','name','text',100],['phone','Phone number','tel','tel',25],['line1','Street address','address-line1','text',150],['line2','Apartment or unit (optional)','address-line2','text',150],['city','City','address-level2','text',100],['state','State abbreviation','address-level1','text',2],['zip','ZIP code','postal-code','text',10]]){
   const field=el('label',label,form.querySelector('.shipping-fields')),input=el('input',undefined,field);Object.assign(input,{name:'shipping_'+name,type,autocomplete,maxLength,required:name!=='line2'});if(name==='state')input.pattern='[A-Za-z]{2}';if(name==='zip'){input.pattern='[0-9]{5}(-[0-9]{4})?';input.inputMode='numeric'}
@@ -53,7 +54,7 @@ async function checkoutPage() {
   if(event.target.matches('select, input[type=checkbox]'))formChanged(event);
  });
  for(const button of form.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>{for(const input of choices.querySelectorAll('input'))input.checked=button.dataset.pick==='all'||input.value==='1';scheduleQuote(true)});
- const dollars=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(value/100);
+ const dollars=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(Number(value)/100);
  function scheduleBookEstimate() {
   const selection = selectionKey();
   if (selection === estimateSelection) return;
@@ -82,7 +83,7 @@ async function checkoutPage() {
   estimateRequest = request;
   estimateTimer = setTimeout(async () => {
    try {
-    const result = await json('/v1/repositories/' + encodeURIComponent(id) + '/book-estimate', {
+    const result = await json('/v1/snapshots/' + encodeURIComponent(id) + '/book-estimate', {
      method: 'POST',
      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
      body,
@@ -109,13 +110,13 @@ async function checkoutPage() {
   // A response only applies to the exact form values used to request it.
   const sequence=++quoteSequence,requested=body.toString();status.textContent='Checking printing, delivery, and tax…';
   try{
-   const result=await json('/v1/repositories/'+encodeURIComponent(id)+'/quote',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+   const result=await json('/v1/snapshots/'+encodeURIComponent(id)+'/quote',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
    if(sequence!==quoteSequence)return;
    const current=new URLSearchParams(new FormData(form));current.set('selection','selected');current.set('print_option',current.get('binding')+'-'+current.get('finish'));
    if(current.toString()!==requested){status.textContent='Your options changed. Get an updated price.';return}
    const service=form.elements.shipping_level;
    if(!body.get('shipping_level')){
-    const options=[...result.shippingOptions].sort((a,b)=>a.costCents-b.costCents);
+    const options=[...result.shippingOptions].sort((a,b)=>Number(a.costCents)-Number(b.costCents));
     if(!options.length){status.textContent='No shipping services are available for this address.';return}
     service.replaceChildren();
     for(const option of options){el('option',`${option.name} · ${dollars(option.costCents)}`,service).value=option.level}
@@ -127,8 +128,8 @@ async function checkoutPage() {
    const totals=el('dl',undefined,summary);totals.className='quote-totals';for(const [label,value] of [['Books',result.booksCents],['Delivery',result.shippingCents],['Estimated sales tax',result.taxCents],['Estimated total',result.totalCents]]){el('dt',label,totals);el('dd',dollars(value),totals)}
    el('p',result.atCost ? 'This quote includes printing, delivery, and a payment processing allowance. Stripe confirms the final tax and total before you pay.' : 'Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
    const checkout=el('form',undefined,summary);checkout.method='POST';checkout.action=API+'/repositories/'+encodeURIComponent(id)+'/checkout';const input=el('input',undefined,checkout);input.type='hidden';input.name='quote_id';input.value=result.quoteId;
-   if(job.sandbox===false) orderWarning(checkout);
-   el('button','Continue to secure checkout',checkout);checkout.addEventListener('submit',event=>{if(!quote||Date.now()>=quote.expiresAt*1000){event.preventDefault();scheduleQuote(false);status.textContent='Refreshing your expired quote…'}});
+   if(view.sandbox===false) orderWarning(checkout);
+   el('button','Continue to secure checkout',checkout);checkout.addEventListener('submit',event=>{if(!quote||Date.now()>=Number(quote.expiresAt)*1000){event.preventDefault();scheduleQuote(false);status.textContent='Refreshing your expired quote…'}});
    summary.hidden=false;status.textContent='';
   }catch(error){if(sequence===quoteSequence){status.textContent=error.message;submit.hidden=false}}
  });

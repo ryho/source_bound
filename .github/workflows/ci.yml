@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go build -tags lambda.norpc -o "$RUNNER_TEMP/sourcebound" .
+          go build -tags lambda.norpc -o "$RUNNER_TEMP/sourcebound" ./cmd/sourcebound
           docker run --detach --name sourcebound-dynamodb \
             --publish 127.0.0.1:8000:8000 amazon/dynamodb-local:3.3.2 \
             -jar DynamoDBLocal.jar -inMemory -sharedDb

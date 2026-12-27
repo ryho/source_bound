@@ -1,3 +1,17 @@
+.masthead {
+  line-height: 1.55;
+  min-height: 4.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem 1.5rem;
+  border-bottom: 1px solid #d6d7c9;
+}
+.masthead nav { display: flex; gap: .35rem 1.1rem; flex-wrap: wrap; }
+.wordmark { font: 1.55rem Georgia, serif; text-decoration: none; }
+.masthead a { text-underline-offset: .15em; }
+
 .site-footer {
   margin-top: 2rem;
   padding-top: 1rem;

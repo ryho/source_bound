@@ -1,8 +1,7 @@
 (() => {
   const form = document.querySelector('#recover-form');
   const demoButton = document.querySelector('#recover-sample');
-  if (!form || !demoButton) return;
-  const input = form.elements.scans;
+
   const base = window.SOURCEBOUND_API || (location.protocol === 'file:' ? 'http://127.0.0.1:8098' : location.origin);
   const endpoint = base.replace(/\/$/, '') + '/v1/recover-book';
 
@@ -56,22 +55,27 @@
     return { reset, recover };
   }
 
-  const upload = recoveryControl(form.querySelector('button'), document.querySelector('#upload-result'));
-  form.addEventListener('input', upload.reset);
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    upload.recover(() => {
-      const scans = [...input.files].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
-      if (scans.length < 3 || scans.length > 10) {
-        throw new Error('Choose between three and ten scans, starting with calibration and contents.');
-      }
-      if (scans.reduce((total, scan) => total + scan.size, 0) > 4 * 1024 * 1024) {
-        throw new Error('The scans exceed 4 MiB total. Use the command-line instructions below.');
-      }
-      return scans;
-    }, 'Recovering files…', 'Files verified. Your ZIP is ready.');
-  });
+  if (form) {
+    const input = form.elements.scans;
+    const upload = recoveryControl(form.querySelector('button'), document.querySelector('#upload-result'));
+    form.addEventListener('input', upload.reset);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      upload.recover(() => {
+        const scans = [...input.files].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+        if (scans.length < 3 || scans.length > 10) {
+          throw new Error('Choose between three and ten scans, starting with calibration and contents.');
+        }
+        if (scans.reduce((total, scan) => total + scan.size, 0) > 4 * 1024 * 1024) {
+          throw new Error('The scans exceed 4 MiB total. Use the command-line instructions below.');
+        }
+        return scans;
+      }, 'Recovering files…', 'Files verified. Your ZIP is ready.');
+    });
 
+  }
+
+  if (!demoButton) return;
   const sample = recoveryControl(demoButton, document.querySelector('#sample-result'));
   demoButton.addEventListener('click', () => {
     sample.recover(signal => Promise.all(['04-calibration.jpg', '05-contents.jpg', '06-source.jpg'].map(async name => {

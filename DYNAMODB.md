@@ -18,7 +18,7 @@ In another terminal, from the repository:
 export SOURCEBOUND_DYNAMODB_ENDPOINT=http://127.0.0.1:8000
 export SOURCEBOUND_DYNAMODB_TABLE=sourcebound
 export SOURCEBOUND_ARTIFACT_DIR=.sourcebound/artifacts
-go run . serve 127.0.0.1:8098
+go run ./cmd/sourcebound serve 127.0.0.1:8098
 ```
 
 The local table is created automatically. Dummy credentials are supplied by the
@@ -42,7 +42,7 @@ outside DynamoDB. Local Lulu fulfillment needs a public HTTPS artifact origin;
 AWS uses presigned S3 URLs.
 
 Repository history uses the by-repoKey index. Pending and active work uses the
-sparse by-work index, so normal requests and worker checks no longer enumerate
+sparse by-work index. Customer email delivery uses a separate sparse by-mail index, so normal requests and worker checks no longer enumerate
 all stored snapshots or orders. Admin lists still use by-kind. DynamoDB Local creates the required indexes. The standalone server runs local workers for development. The new
 [serverless deployment](deploy/aws/SERVERLESS.md) uses Lambda and DynamoDB Streams
 with no continuously running application server.

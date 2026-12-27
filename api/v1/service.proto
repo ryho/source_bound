@@ -1,0 +1,219 @@
+syntax = "proto3";
+
+package sourcebound.v1;
+
+option go_package = "sourcebound/api/v1;apiv1";
+
+import "api/v1/sourcebound.proto";
+import "google/protobuf/descriptor.proto";
+import "google/protobuf/empty.proto";
+
+// Go ServeMux patterns used by both the Lambda adapter and local HTTP server.
+extend google.protobuf.MethodOptions {
+  string http = 51001;
+}
+
+service SourceBound {
+  rpc RecoverBook(RecoverBookRequest) returns (Download) {
+    option (http) = "POST /v1/recover-book";
+  }
+  rpc Health(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (http) = "GET /healthz";
+  }
+  rpc Contact(ContactRequest) returns (google.protobuf.Empty) {
+    option (http) = "POST /v1/contact";
+  }
+  rpc LookupRepository(SourceRequest) returns (RepositoryLookup) {
+    option (http) = "GET /v1/repositories/lookup";
+  }
+  rpc GetRepositoryAbout(SourceRequest) returns (RepositoryAbout) {
+    option (http) = "GET /v1/repositories/about";
+  }
+  rpc ListPrints(HistoryRequest) returns (RepositoryHistory) {
+    option (http) = "GET /v1/prints";
+  }
+  rpc ListFeatured(ListFeaturedRequest) returns (FeaturedBooks) {
+    option (http) = "GET /v1/featured";
+  }
+  rpc CreateSnapshot(SubmitRepository) returns (RepositoryJob) {
+    option (http) = "POST /v1/snapshots";
+  }
+  rpc GetSnapshot(IdRequest) returns (RepositoryJob) {
+    option (http) = "GET /v1/snapshots/{id}";
+  }
+  rpc GetSnapshotView(IdRequest) returns (SnapshotView) {
+    option (http) = "GET /v1/snapshots/{id}/view";
+  }
+  rpc GetOrder(IdRequest) returns (OrderView) {
+    option (http) = "GET /v1/orders/{id}";
+  }
+  rpc DownloadPrintFile(PrintFileRequest) returns (Download) {
+    option (http) = "GET /repositories/{id}/print-files/{number}/{file}";
+  }
+  rpc AdminHome(google.protobuf.Empty) returns (HtmlPage) {
+    option (http) = "GET /admin/{$}";
+  }
+  rpc AdminFeatured(google.protobuf.Empty) returns (HtmlPage) {
+    option (http) = "GET /admin/featured";
+  }
+  rpc UpdateFeatured(FeaturedRequest) returns (Redirect) {
+    option (http) = "POST /admin/featured";
+  }
+  rpc ListLicenses(google.protobuf.Empty) returns (HtmlPage) {
+    option (http) = "GET /admin/licenses";
+  }
+  rpc ReviewLicense(IdRequest) returns (HtmlPage) {
+    option (http) = "GET /admin/licenses/{id}";
+  }
+  rpc ApproveLicense(ApprovalRequest) returns (Redirect) {
+    option (http) = "POST /admin/licenses/{id}";
+  }
+  rpc DeleteSnapshot(DeleteRequest) returns (Redirect) {
+    option (http) = "POST /admin/licenses/{id}/delete";
+  }
+  rpc SetPricing(PricingRequest) returns (Redirect) {
+    option (http) = "POST /admin/licenses/{id}/pricing";
+  }
+  rpc RebuildSnapshot(RebuildRequest) returns (Redirect) {
+    option (http) = "POST /admin/licenses/{id}/rebuild";
+  }
+  rpc AdminDownloadPrintFile(PrintFileRequest) returns (Download) {
+    option (http) = "GET /admin/licenses/{id}/print-files/{number}/{file}";
+  }
+  rpc SubscribeLulu(ReviewRequest) returns (Redirect) {
+    option (http) = "POST /admin/orders/lulu-webhook";
+  }
+  rpc ListOrders(google.protobuf.Empty) returns (HtmlPage) {
+    option (http) = "GET /admin/orders";
+  }
+  rpc ReconcileOrder(ReviewRequest) returns (Redirect) {
+    option (http) = "POST /admin/orders/{id}/reconcile";
+  }
+  rpc GetPrintOptions(google.protobuf.Empty) returns (PrintOptions) {
+    option (http) = "GET /v1/print-options";
+  }
+  rpc QuoteCheckout(PrintRequest) returns (CheckoutQuote) {
+    option (http) = "POST /v1/snapshots/{id}/quote";
+  }
+  rpc EstimateBooks(PrintRequest) returns (BookEstimate) {
+    option (http) = "POST /v1/snapshots/{id}/book-estimate";
+  }
+  rpc StartCheckout(PrintRequest) returns (Redirect) {
+    option (http) = "POST /repositories/{id}/checkout";
+  }
+  rpc StripeWebhook(StripeEvent) returns (google.protobuf.Empty) {
+    option (http) = "POST /v1/stripe/webhook";
+  }
+  rpc LuluWebhook(LuluEvent) returns (google.protobuf.Empty) {
+    option (http) = "POST /v1/lulu/webhook";
+  }
+}
+
+// Transport bindings for multipart uploads, PDF/ZIP responses, HTML and redirects.
+message RecoverBookRequest { repeated bytes scans = 1; }
+message PrintFileRequest {
+  string id = 1;
+  int32 number = 2;
+  string file = 3;
+}
+message Redirect { string location = 1; }
+message HtmlPage { string html = 1; }
+message Download {
+  string filename = 1;
+  string media_type = 2;
+  oneof result {
+    bytes content = 3;
+    string location = 4;
+  }
+}
+
+message ReviewRequest {
+  string review_token = 1;
+  string id = 2;
+}
+message FeaturedRequest {
+  string review_token = 1;
+  string snapshot = 2;
+  string action = 3;
+  string title = 4;
+  string subtitle = 5;
+  string description = 6;
+}
+message ApprovalRequest {
+  string review_token = 1;
+  string id = 2;
+  string confirmed = 3;
+  string basis = 4;
+  string scope = 5;
+}
+message PricingRequest {
+  string review_token = 1;
+  string id = 2;
+  string pricing = 3;
+}
+message DeleteRequest {
+  string review_token = 1;
+  string id = 2;
+  string confirm_delete = 3;
+}
+message RebuildRequest {
+  string review_token = 1;
+  string id = 2;
+  string confirm_rebuild = 3;
+  string book_title = 4;
+}
+
+// Only the consumed fields of signed provider JSON are modeled.
+message LuluEvent {
+  message Job {
+    message Status { string name = 1; }
+    int64 id = 1;
+    string external_id = 2;
+    Status status = 3;
+  }
+  string topic = 1;
+  Job data = 2;
+}
+
+message StripeEvent {
+  message Address {
+    string line1 = 1;
+    string line2 = 2;
+    string city = 3;
+    string state = 4;
+    string country = 5;
+    string postal_code = 6;
+  }
+  message Shipping {
+    string name = 1;
+    Address address = 2;
+  }
+  message Customer {
+    string email = 1;
+    string phone = 2;
+  }
+  message Totals {
+    int64 amount_tax = 1;
+    int64 amount_shipping = 2;
+    int64 amount_discount = 3;
+  }
+  message ShippingCost { string shipping_rate = 1; }
+  message Collected { Shipping shipping_details = 1; }
+  message Session {
+    string id = 1;
+    string client_reference_id = 2;
+    string payment_status = 3;
+    string currency = 4;
+    int64 amount_subtotal = 5;
+    int64 amount_total = 6;
+    ShippingCost shipping_cost = 7;
+    Shipping shipping_details = 8;
+    Collected collected_information = 9;
+    Customer customer_details = 10;
+    Totals total_details = 11;
+  }
+  message Data { Session object = 1; }
+  string type = 1;
+  bool livemode = 2;
+  Data data = 3;
+}

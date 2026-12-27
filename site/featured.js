@@ -3,18 +3,18 @@
   if (!section) return;
   const status = section.querySelector('#featured-status');
 
+  const more = section.querySelector('#featured-more');
   const base = window.SOURCEBOUND_API || (location.protocol === 'file:' ? 'http://127.0.0.1:8098' : location.origin);
   try {
-    const response = await fetch(base.replace(/\/$/, '') + '/v1/featured');
+    const response = await fetch(base.replace(/\/$/, '') + '/v1/featured' + (more ? '' : '?covers=true'));
     if (!response.ok) throw new Error('Could not load featured books');
-    const prints = await response.json();
+    const {prints} = await response.json();
     if (!prints.length) {
       status.textContent = 'No featured books are available right now.';
       return;
     }
 
     const list = section.querySelector('ul');
-    const more = section.querySelector('#featured-more');
     const books = more ? prints.slice(0, 3) : prints;
     if (more) more.hidden = books.length === prints.length;
     for (const print of books) {
@@ -26,13 +26,13 @@
       const heading = document.createElement(more ? 'h3' : 'h2');
       heading.append(snapshotLink);
 
-      const repositoryLink = document.createElement('a');
-      repositoryLink.href = 'repository.html?' + new URLSearchParams({url: print.repositoryUrl});
-      repositoryLink.textContent = 'Repository and print history';
-      repositoryLink.setAttribute('aria-label', 'Repository and print history for ' + title);
+      const printLink = document.createElement('a');
+      printLink.href = snapshotLink.href;
+      printLink.textContent = 'View or Print this book';
+      printLink.setAttribute('aria-label', 'View or Print ' + title);
       const links = document.createElement('p');
       links.className = 'book-links';
-      links.append(repositoryLink);
+      links.append(printLink);
 
       const details = document.createElement('p');
       details.textContent = `${print.edition} · ${print.volumes} ${print.volumes === 1 ? 'volume' : 'volumes'}`;
@@ -49,6 +49,7 @@
         item.append(description);
       }
       item.append(details, links);
+      if (!more) showFrontCover(item, print.coverPreview, snapshotLink.href);
       list.append(item);
     }
     status.textContent = '';

@@ -78,8 +78,10 @@
     {{if .CanRebuild}}
       <h2>Rebuild PDFs in place</h2>
       <p><strong>Use this only when the site is not in use.</strong> While rebuilding, downloads and the featured print may be temporarily unavailable. Visitors could see inconsistent results during this period. The snapshot ID, featured selection and pricing stay the same. Rebuilding the same revision keeps its license review settings. If rebuilding fails, the existing PDFs are restored.</p>
+      <p>Wait one hour after checkout expires before rebuilding this run. Paid orders and checkouts without an expiration date are protected.</p>
       {{if .Archive}}<p><strong>ZIP source:</strong> The rebuild fetches the archive from its URL again. Current recorded SHA-256: <code>{{.SHA}}</code>. Check that the URL still serves the archive you intend. If its contents changed, the rebuild will replace the PDFs and recorded checksum for this same snapshot ID with the new version. A changed checksum clears the previous manual approval. Afterward, compare the checksum on the snapshot page, review the PDFs and license status, and only then make the site available again.</p>{{end}}
       <form method="post" action="{{.ReviewURL}}/rebuild">
+        {{if .Archive}}<p><label>Book title <input name="book_title" maxlength="80" required value="{{.BookTitle}}"></label></p>{{end}}
         <input type="hidden" name="review_token" value="{{.RebuildToken}}">
         <p><label><input type="checkbox" name="confirm_rebuild" value="yes" required> I have confirmed that the site is not in use{{if .Archive}} and that this ZIP URL serves the exact archive I want{{end}}, and I want to replace this snapshot’s PDFs.</label></p>
         <button type="submit">Rebuild PDFs in place</button>
@@ -122,7 +124,7 @@
     <h2>Delete print run</h2>
     <form method="post" action="{{.ReviewURL}}/delete">
       <input type="hidden" name="review_token" value="{{.DeleteToken}}">
-      <p>This permanently removes the print run, its PDFs, and any homepage feature for this run. Unused quotes are also deleted. Runs with a checkout or order are protected.</p>
+      <p>This permanently removes the print run, its PDFs, and any homepage feature for this run. Unused quotes are also deleted. Wait one hour after checkout expires before deleting this run. Paid orders and checkouts without an expiration date are protected.</p>
       <label><input type="checkbox" name="confirm_delete" value="yes" required> Delete this run and its PDFs</label>
       <button type="submit" style="background: #a12929">{{if .Deleting}}Retry deletion{{else}}Delete print run{{end}}</button>
     </form>

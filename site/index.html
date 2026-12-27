@@ -9,7 +9,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Source Bound | Recoverable books of source code</title>
-  <meta name="description" content="Turn a public GitHub repository or source ZIP into a book. Read the code offline, then recover and verify the original files from scans.">
+  <meta name="description" content="Turn a public GitHub repository into a book. Read the code offline, then recover and verify the original files from scans.">
   <link rel="canonical" href="https://usesourcebound.com/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Source Bound | Source code can be a book">
@@ -26,7 +26,7 @@
   <header class="masthead">
     <a class="wordmark" href="./">Source Bound</a>
     <nav aria-label="Main navigation">
-      <a href="#featured-prints">Books</a>
+      <a href="featured.html">Books</a>
       <a href="#lookup">Make a book</a>
       <a href="#book-recovery">Recover</a>
       <a href="faq.html">FAQ</a>
@@ -49,16 +49,16 @@
       <p><a href="faq.html">Read the FAQ</a></p>
     </section>
 
-    <section id="featured-prints" aria-labelledby="featured-heading">
+    <section class="panel" id="featured-prints" aria-labelledby="featured-heading">
       <h2 id="featured-heading">Featured books</h2>
       <p id="featured-status" class="muted" role="status">Loading featured books…</p>
       <ul></ul>
-      <a id="featured-more" href="featured.html" hidden>View all featured books</a>
+      <a id="featured-more" class="primary-link" href="featured.html" hidden>View all featured books <span aria-hidden="true">→</span></a>
     </section>
 
     <form id="lookup" class="panel">
-      <h2>Make a book</h2>
-      <label for="repository">Public GitHub repository or direct ZIP file link</label>
+      <h2>Make your own book</h2>
+      <label for="repository">Public GitHub repository</label>
       <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
       <button>Look up repository</button>
       <p class="muted">Generate PDFs from a specific version. You can order a printed copy of an approved edition.</p>
@@ -124,7 +124,8 @@
       status.textContent = "Looking up repository…";
       try {
         const data = await json(await fetch(API + "/v1/repositories/lookup?" + new URLSearchParams({url: repository})));
-        location.href = "repository.html?" + new URLSearchParams({url: data.repositoryUrl || repository});
+        location.href = "repository.html?" + new URLSearchParams({url: data.repositoryUrl || repository}) +
+          (data.bookTitle ? "#"+new URLSearchParams({bookTitle: data.bookTitle}) : "");
       } catch (error) { status.textContent = error.message; }
       finally { button.disabled = false; }
     });
