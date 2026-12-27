@@ -9,4 +9,4 @@ parameter_overrides = "PaymentMode=sandbox EnablePayments=true EnableAdmin=true 
 [production.deploy.parameters]
 # SAM preserves existing values for omitted parameters on stack updates.
 # Only add overrides here when deliberately changing live configuration.
-parameter_overrides = "PaymentMode=live"
+parameter_overrides = "PaymentMode=live OrderEmailFrom=orders@usesourcebound.com"
