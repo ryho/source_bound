@@ -83,7 +83,8 @@ async function checkoutPage() {
   if(event.target.matches('select, input[type=checkbox]'))formChanged(event);
  });
  for(const button of form.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>{for(const input of choices.querySelectorAll('input'))input.checked=button.dataset.pick==='all'||input.value==='1';scheduleQuote(true)});
- const dollars=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',currencyDisplay:'code'}).format(Number(value)/100);
+ const dollars=value=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(value)/100);
+ const currencyNote='Prices are in USD. Depending on your location, Stripe may let you pay in your local currency at checkout.';
  function scheduleBookEstimate() {
   const selection = selectionKey();
   if (selection === estimateSelection) return;
@@ -126,6 +127,7 @@ async function checkoutPage() {
     }
     el('strong', `Books: ${dollars(result.booksCents)}`, estimate);
     el('p', 'Excludes delivery and customer sales tax. Your address determines the final quote.', estimate);
+    el('p', currencyNote, estimate);
    } catch (error) {
     if (!request.signal.aborted) estimate.textContent = error.message;
    }
@@ -158,6 +160,7 @@ async function checkoutPage() {
    el('p',result.atCost ? 'This quote includes printing, delivery, and a payment processing allowance. Stripe confirms the final tax and total before you pay.' : 'Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
    const checkout=el('form',undefined,summary);checkout.method='POST';checkout.action=API+'/repositories/'+encodeURIComponent(id)+'/checkout';const input=el('input',undefined,checkout);input.type='hidden';input.name='quote_id';input.value=result.quoteId;
    if(view.sandbox===false) orderWarning(checkout);
+   el('p',currencyNote,checkout);
    el('button','Continue to secure checkout',checkout);checkout.addEventListener('submit',event=>{if(!quote||Date.now()>=Number(quote.expiresAt)*1000){event.preventDefault();scheduleQuote(false);status.textContent='Refreshing your expired quote…'}});
    summary.hidden=false;status.textContent='';
   }catch(error){if(sequence===quoteSequence){status.textContent=error.message;submit.hidden=false}}
