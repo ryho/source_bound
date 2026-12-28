@@ -31,6 +31,7 @@ func (jobs *application) routes(mux *http.ServeMux) {
 	mux.HandleFunc(apiRoute("CreateSnapshot"), jobs.submitHTTP)
 	mux.HandleFunc(apiRoute("GetSnapshot"), jobs.infoHTTP)
 	mux.HandleFunc(apiRoute("GetSnapshotView"), jobs.snapshotViewHTTP)
+	mux.HandleFunc(apiRoute("RequestApprovalEmail"), jobs.requestApprovalEmailHTTP)
 	mux.HandleFunc(apiRoute("GetOrder"), jobs.orderViewHTTP)
 	mux.HandleFunc(apiRoute("DownloadPrintFile"), jobs.downloadPrintFileHTTP)
 	if jobs.adminPassword != "" {

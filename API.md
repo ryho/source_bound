@@ -93,6 +93,7 @@ curl -fL "$base/repositories/$id/print-files/1/interior.pdf" -o volume-1.pdf
 | POST | `/v1/snapshots` | Queue a new render. Returns 202 with the job and a Location header pointing to its HTML page. |
 | GET | `/v1/snapshots/{id}` | Job status, revision, edition, omissions, volumes and license information. |
 | GET | `/v1/snapshots/{id}/view` | Returns the snapshot under `job` alongside `licenseReviewRequired`, `checkoutAvailable`, page counts and an eligible cover preview. |
+| POST | `/v1/snapshots/{id}/approval-email` | Submit JSON with `email` when the snapshot view reports `approvalEmailAvailable`. Returns 204 for a new or duplicate request. The address is removed after the approval notice is sent. |
 | GET | `/repositories/{id}/print-files/{number}/{file}` | Download a PDF directly or follow a 303 redirect. Files are `interior.pdf`, `cover.pdf`, and, once prepared, `cover-hardcover-v1.pdf`. |
 
 **Lookup vs. history.** Lookup prefers a ready snapshot matching the current

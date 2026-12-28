@@ -114,3 +114,9 @@ form label select{display:block;width:100%;margin-top:.35rem}
  .checkout-book.with-front-cover { grid-template-columns: 5.5rem minmax(0, 1fr); }
  .checkout-book h1 { font-size: 1.45rem; }
 }
+.approval-email { margin: 1.25rem 0; padding: 1rem; background: #f3f1e9; border-radius: .35rem; }
+.approval-email label { margin: 0; }
+.approval-email input { display: block; margin-top: .4rem; }
+.approval-email p { margin: .5rem 0 0; }
+.approval-email p:first-child { margin: 0 0 .75rem; font-weight: 650; }
+.approval-email p:empty { display: none; }

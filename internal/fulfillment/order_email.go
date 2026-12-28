@@ -1,16 +1,14 @@
 package fulfillment
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"html/template"
 	"net/mail"
 	"net/url"
-	"strings"
 	"time"
 
+	emailpkg "sourcebound/internal/email"
 	storepkg "sourcebound/internal/store"
 )
 
@@ -19,21 +17,6 @@ type orderMessage struct {
 	Order                  storepkg.StoredRecord
 	Shipping               bool
 }
-
-var orderEmailTemplate = template.Must(template.New("order").Parse(`<!doctype html>
-<html lang="en"><body style="font:16px/1.55 Arial,sans-serif;color:#202722">
-<div style="max-width:560px;margin:auto;padding:24px">
-<strong style="color:#285442">Source Bound</strong>
-<h1 style="font:30px Georgia,serif">{{.Subject}}</h1>
-<p>{{.Summary}}</p>
-<p>Order {{.Order.ID}}</p>
-{{if .Shipping}}{{range .Order.Shipments}}
-<p>{{.Carrier}} {{if .TrackingNumber}}<br>Tracking number {{.TrackingNumber}}{{end}}
-{{range .TrackingURLs}}<br><a href="{{.}}" style="color:#285442">Track shipment</a>{{end}}</p>
-{{end}}{{end}}
-<p style="margin:28px 0"><a style="background:#285442;color:white;padding:12px 20px;border-radius:4px;text-decoration:none" href="{{.Link}}">View order</a></p>
-<p style="font-size:14px">Keep this link private. Anyone with it can view your order.</p>
-</div></body></html>`))
 
 func (jobs *Service) orderMessage(order storepkg.StoredRecord) orderMessage {
 	msg := orderMessage{Order: order, Shipping: order.ConfirmationSentAt != 0,
@@ -47,29 +30,32 @@ func (jobs *Service) orderMessage(order storepkg.StoredRecord) orderMessage {
 		if paid == "" {
 			paid = fmt.Sprintf("$%d.%02d", order.Total/100, order.Total%100)
 		}
-		msg.Summary = fmt.Sprintf("Thank you for your order. We received your payment of %s. Use your private order link to check printing and shipping updates.", paid)
+		msg.Summary = fmt.Sprintf("Thank you for your order. We received your payment of %s.", paid)
 	}
 	return msg
 }
 
 func (msg orderMessage) render() (string, string, error) {
-	var plain strings.Builder
-	fmt.Fprintf(&plain, "%s\n\n%s\n\nOrder %s\n", msg.Subject, msg.Summary, msg.Order.ID)
-	if msg.Shipping {
-		for _, shipment := range msg.Order.Shipments {
-			fmt.Fprintf(&plain, "\n%s\n", shipment.Carrier)
-			if shipment.TrackingNumber != "" {
-				fmt.Fprintf(&plain, "Tracking number %s\n", shipment.TrackingNumber)
-			}
-			for _, link := range shipment.TrackingURLs {
-				fmt.Fprintf(&plain, "Track shipment: %s\n", link)
-			}
-		}
+	title := msg.Order.Options.BookTitle
+	if title == "" {
+		title = msg.Order.Repository
 	}
-	fmt.Fprintf(&plain, "\nView order: %s\n\nKeep this link private. Anyone with it can view your order.", msg.Link)
-	var html bytes.Buffer
-	err := orderEmailTemplate.Execute(&html, msg)
-	return plain.String(), html.String(), err
+	if title == "" {
+		title = "Your printed book"
+	}
+	message := emailpkg.Message{
+		Heading: "Your order is confirmed", Intro: msg.Summary, Title: title,
+		Details: "Order " + msg.Order.ID,
+		Body:    "Use your order page to check printing and shipping updates.",
+		Button:  "View order", Link: msg.Link,
+		Footer: "Keep this link private. Anyone with it can view your order.",
+	}
+	if msg.Shipping {
+		message.Heading = "Your order has shipped"
+		message.Body = "View your order for the latest shipment details."
+		message.Shipments = msg.Order.Shipments
+	}
+	return message.Render()
 }
 
 // The lease survives a worker crash. A successful send followed by a failed

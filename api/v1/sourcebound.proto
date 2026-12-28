@@ -64,6 +64,10 @@ message HistoryRequest { string repository = 1; }
 message IdRequest { string id = 1; }
 message RepositoryAbout { string description = 1; }
 
+message ApprovalEmailRequest {
+  string email = 1;
+}
+
 message ContactRequest {
   string email = 1;
   string order = 2;
@@ -92,6 +96,7 @@ message SnapshotView {
   string pricing_mode = 9;
   bool quote_shipping = 10;
   bool show_admin_link = 11;
+  bool approval_email_available = 12;
 }
 
 message RepositoryHistory {

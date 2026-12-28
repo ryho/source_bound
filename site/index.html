@@ -28,8 +28,8 @@
     <a class="wordmark" href="./">Source Bound</a>
     <nav aria-label="Main navigation">
       <a href="featured.html">Featured Books</a>
-      <a href="#lookup">Make a book</a>
-      <a href="#book-recovery">Recover</a>
+      <a href="#lookup">New Book</a>
+      <a href="#book-recovery">Recover Scans</a>
       <a href="faq.html">FAQ</a>
     </nav>
   </header>
@@ -37,14 +37,14 @@
   <main>
     <div class="hero">
       <h1>Source code can be a book.</h1>
-      <p>What happens when the government attempts to make a software project disappear? Source Bound puts the code on paper, where First Amendment protections apply, and anyone can recover the source.</p>
+      <p>Distribute code as a physical book. As a protest, to skirt restrictions, or just for fun!</p>
       <p class="hero-links"><a class="primary-link" href="#recovery-demo">Test book recovery</a><a href="#featured-prints">Browse the books</a></p>
     </div>
 
     <section id="why-print" class="panel story" aria-labelledby="why-print-heading">
       <h2 id="why-print-heading">Why print source code right now?</h2>
-      <p>Proposed laws like the <strong><a href="https://www.govinfo.gov/app/details/BILLS-119hr11301ih">TRACE Act (H.R. 11301)</a></strong> would force platforms like GitHub and Hugging Face to check uploader IDs and put downloaders on a registry just to share open-source AI models and tools. Alongside drafts like the <strong>SAFE AI Act</strong>, which would require government review before release and ban unapproved open-weight models, the pattern is clear: <strong>software distribution is moving toward tracking, permission, and takedown.</strong></p>
-      <p>Today it’s ID checks and a registry. Tomorrow it’s government permission to publish or bankrupting fines for keeping the wrong repo online. The famously chatty AI giants are suspiciously silent on these specific bills—even as they keep calling for federal regulation in general. They trained these systems on our code, our writing, and our data. Now, through compliance walls, audits, and registries, they want to be the only ones allowed to distribute them. That isn’t safety. It’s pulling up the ladder.</p>
+      <p>Proposed laws like the <strong><a href="https://www.govinfo.gov/app/details/BILLS-119hr11301ih">TRACE Act (H.R. 11301)</a></strong> would force platforms like GitHub and Hugging Face to check uploader IDs and put downloaders on a registry just to share open-source AI models and tools. Alongside drafts like the <strong>SAFE AI Act</strong>, which would require government review before release and ban unapproved open-weight models, the pattern is clear: <strong>many want software distribution to move toward tracking, permission, and takedown.</strong></p>
+      <p>The famously chatty AI giants are suspiciously silent on these specific bills—even as they keep calling for federal regulation in general while spending millions on lobbying. They trained these systems on our code, our writing, and our data. Now, through compliance walls, audits, and registries, they want to be the only ones allowed to distribute them. That isn’t safety. It’s pulling up the ladder.</p>
       <p><strong>We have been here before.</strong> In the 1990s, when the US government labeled the encryption library <strong>PGP</strong> a weapon and banned publishing it online, Phil Zimmermann and MIT Press printed the entire source code into a book, <em>PGP Source Code and Internals</em>, because ink on paper carried First Amendment protections the government wouldn't grant to bits on a wire. People could ship it, read it, and type it back in. <a href="https://philzimmermann.com/EN/essays/BookPreface.html">Read Zimmermann’s preface</a></p>
       <p>The courts have already recognized that code is speech, and AI tooling and models deserve the same protection. No politician wants to be seen advocating for registries or bans on printed books. Source Bound prints those repositories to assert our First Amendment rights and our right to share software untracked and unrestricted. Feed it a repo to get a print-ready book you can hold offline, pass to someone else, and scan back into working files whenever you need it.</p>
       <p><a href="faq.html">Read the FAQ</a></p>
@@ -59,10 +59,9 @@
 
     <form id="lookup" class="panel">
       <h2>Make your own book</h2>
-      <label for="repository">Public GitHub repository</label>
+      <label for="repository">Provide a link to a public GitHub repository. Source Bound will transform it into a book you can actually order.</label>
       <input id="repository" type="url" placeholder="https://github.com/owner/repository" required>
       <button>Look up repository</button>
-      <p class="muted">Generate PDFs from a specific version. You can order a printed copy of an approved edition.</p>
       <p id="status" class="muted" role="status"></p>
     </form>
 

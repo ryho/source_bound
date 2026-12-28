@@ -58,6 +58,10 @@ var supportedPrintLicenses = map[string]bool{
 	"0BSD":          true,
 }
 
+func (assessment LicenseAssessment) Distributable(reviewed bool, basis string, atCostOnly, atCost bool) bool {
+	return assessment.AutoApproved() || (reviewed && strings.TrimSpace(basis) != "" && (!atCostOnly || atCost))
+}
+
 func (assessment LicenseAssessment) AutoApproved() bool {
 	return assessment.Status == LicenseCandidate && assessment.ExactRootMatch &&
 		assessment.NoticesIncluded && supportedPrintLicenses[assessment.ID]

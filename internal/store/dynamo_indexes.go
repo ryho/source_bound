@@ -13,6 +13,17 @@ import (
 // Mail is independent of the fulfillment work index. A failed delivery must
 // never prevent an order from being printed or polled.
 func (r StoredRecord) PendingEmail() string {
+	if r.Kind == "snapshot" {
+		if r.Status != "ready" || len(r.PrintPages) == 0 || len(r.ApprovalEmails) == 0 || !r.License.Distributable(r.Reviewed, r.ReviewBasis, r.ReviewAtCostOnly, r.AtCost) {
+			return ""
+		}
+		for _, until := range r.ApprovalEmails {
+			if until == 0 {
+				return "pending"
+			}
+		}
+		return "claimed"
+	}
 	if r.Kind != "order" || r.Paid == 0 || r.CustomerEmail == "" || (r.ConfirmationSentAt != 0 && (r.VendorStatus != "SHIPPED" || r.ShippingSentAt != 0)) {
 		return ""
 	}
@@ -22,7 +33,7 @@ func (r StoredRecord) PendingEmail() string {
 	return "pending"
 }
 
-func (s *DynamoStore) ListOrderEmails(ctx context.Context, state string) ([]StoredRecord, error) {
+func (s *DynamoStore) ListPendingEmails(ctx context.Context, state string) ([]StoredRecord, error) {
 	return s.listIndex(ctx, "mail", state)
 }
 

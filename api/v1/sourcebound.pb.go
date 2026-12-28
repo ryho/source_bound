@@ -690,6 +690,50 @@ func (x *RepositoryAbout) GetDescription() string {
 	return ""
 }
 
+type ApprovalEmailRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Email         string                 `protobuf:"bytes,1,opt,name=email,proto3" json:"email,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApprovalEmailRequest) Reset() {
+	*x = ApprovalEmailRequest{}
+	mi := &file_api_v1_sourcebound_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApprovalEmailRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApprovalEmailRequest) ProtoMessage() {}
+
+func (x *ApprovalEmailRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_sourcebound_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApprovalEmailRequest.ProtoReflect.Descriptor instead.
+func (*ApprovalEmailRequest) Descriptor() ([]byte, []int) {
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ApprovalEmailRequest) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
 type ContactRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Email         string                 `protobuf:"bytes,1,opt,name=email,proto3" json:"email,omitempty"`
@@ -702,7 +746,7 @@ type ContactRequest struct {
 
 func (x *ContactRequest) Reset() {
 	*x = ContactRequest{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[9]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -714,7 +758,7 @@ func (x *ContactRequest) String() string {
 func (*ContactRequest) ProtoMessage() {}
 
 func (x *ContactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[9]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -727,7 +771,7 @@ func (x *ContactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactRequest.ProtoReflect.Descriptor instead.
 func (*ContactRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{9}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ContactRequest) GetEmail() string {
@@ -772,7 +816,7 @@ type CoverPreview struct {
 
 func (x *CoverPreview) Reset() {
 	*x = CoverPreview{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[10]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -784,7 +828,7 @@ func (x *CoverPreview) String() string {
 func (*CoverPreview) ProtoMessage() {}
 
 func (x *CoverPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[10]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -797,7 +841,7 @@ func (x *CoverPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoverPreview.ProtoReflect.Descriptor instead.
 func (*CoverPreview) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{10}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CoverPreview) GetOwner() string {
@@ -843,25 +887,26 @@ func (x *CoverPreview) GetVolumes() int32 {
 }
 
 type SnapshotView struct {
-	state                 protoimpl.MessageState `protogen:"open.v1"`
-	Job                   *RepositoryJob         `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
-	Repository            string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
-	LicenseReviewRequired bool                   `protobuf:"varint,3,opt,name=license_review_required,json=licenseReviewRequired,proto3" json:"license_review_required,omitempty"`
-	PrintFileCount        int32                  `protobuf:"varint,4,opt,name=print_file_count,json=printFileCount,proto3" json:"print_file_count,omitempty"`
-	PrintPageCounts       []int32                `protobuf:"varint,5,rep,packed,name=print_page_counts,json=printPageCounts,proto3" json:"print_page_counts,omitempty"`
-	CoverPreview          *CoverPreview          `protobuf:"bytes,6,opt,name=cover_preview,json=coverPreview,proto3" json:"cover_preview,omitempty"`
-	CheckoutAvailable     bool                   `protobuf:"varint,7,opt,name=checkout_available,json=checkoutAvailable,proto3" json:"checkout_available,omitempty"`
-	Sandbox               bool                   `protobuf:"varint,8,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
-	PricingMode           string                 `protobuf:"bytes,9,opt,name=pricing_mode,json=pricingMode,proto3" json:"pricing_mode,omitempty"`
-	QuoteShipping         bool                   `protobuf:"varint,10,opt,name=quote_shipping,json=quoteShipping,proto3" json:"quote_shipping,omitempty"`
-	ShowAdminLink         bool                   `protobuf:"varint,11,opt,name=show_admin_link,json=showAdminLink,proto3" json:"show_admin_link,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Job                    *RepositoryJob         `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
+	Repository             string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	LicenseReviewRequired  bool                   `protobuf:"varint,3,opt,name=license_review_required,json=licenseReviewRequired,proto3" json:"license_review_required,omitempty"`
+	PrintFileCount         int32                  `protobuf:"varint,4,opt,name=print_file_count,json=printFileCount,proto3" json:"print_file_count,omitempty"`
+	PrintPageCounts        []int32                `protobuf:"varint,5,rep,packed,name=print_page_counts,json=printPageCounts,proto3" json:"print_page_counts,omitempty"`
+	CoverPreview           *CoverPreview          `protobuf:"bytes,6,opt,name=cover_preview,json=coverPreview,proto3" json:"cover_preview,omitempty"`
+	CheckoutAvailable      bool                   `protobuf:"varint,7,opt,name=checkout_available,json=checkoutAvailable,proto3" json:"checkout_available,omitempty"`
+	Sandbox                bool                   `protobuf:"varint,8,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
+	PricingMode            string                 `protobuf:"bytes,9,opt,name=pricing_mode,json=pricingMode,proto3" json:"pricing_mode,omitempty"`
+	QuoteShipping          bool                   `protobuf:"varint,10,opt,name=quote_shipping,json=quoteShipping,proto3" json:"quote_shipping,omitempty"`
+	ShowAdminLink          bool                   `protobuf:"varint,11,opt,name=show_admin_link,json=showAdminLink,proto3" json:"show_admin_link,omitempty"`
+	ApprovalEmailAvailable bool                   `protobuf:"varint,12,opt,name=approval_email_available,json=approvalEmailAvailable,proto3" json:"approval_email_available,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *SnapshotView) Reset() {
 	*x = SnapshotView{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[11]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -873,7 +918,7 @@ func (x *SnapshotView) String() string {
 func (*SnapshotView) ProtoMessage() {}
 
 func (x *SnapshotView) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[11]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -886,7 +931,7 @@ func (x *SnapshotView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotView.ProtoReflect.Descriptor instead.
 func (*SnapshotView) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{11}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SnapshotView) GetJob() *RepositoryJob {
@@ -966,6 +1011,13 @@ func (x *SnapshotView) GetShowAdminLink() bool {
 	return false
 }
 
+func (x *SnapshotView) GetApprovalEmailAvailable() bool {
+	if x != nil {
+		return x.ApprovalEmailAvailable
+	}
+	return false
+}
+
 type RepositoryHistory struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Repository        string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
@@ -978,7 +1030,7 @@ type RepositoryHistory struct {
 
 func (x *RepositoryHistory) Reset() {
 	*x = RepositoryHistory{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[12]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -990,7 +1042,7 @@ func (x *RepositoryHistory) String() string {
 func (*RepositoryHistory) ProtoMessage() {}
 
 func (x *RepositoryHistory) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[12]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1003,7 +1055,7 @@ func (x *RepositoryHistory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RepositoryHistory.ProtoReflect.Descriptor instead.
 func (*RepositoryHistory) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{12}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RepositoryHistory) GetRepository() string {
@@ -1054,7 +1106,7 @@ type HistoryPrint struct {
 
 func (x *HistoryPrint) Reset() {
 	*x = HistoryPrint{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[13]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1066,7 +1118,7 @@ func (x *HistoryPrint) String() string {
 func (*HistoryPrint) ProtoMessage() {}
 
 func (x *HistoryPrint) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[13]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1079,7 +1131,7 @@ func (x *HistoryPrint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryPrint.ProtoReflect.Descriptor instead.
 func (*HistoryPrint) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{13}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *HistoryPrint) GetUrl() string {
@@ -1175,7 +1227,7 @@ type ListFeaturedRequest struct {
 
 func (x *ListFeaturedRequest) Reset() {
 	*x = ListFeaturedRequest{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[14]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1187,7 +1239,7 @@ func (x *ListFeaturedRequest) String() string {
 func (*ListFeaturedRequest) ProtoMessage() {}
 
 func (x *ListFeaturedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[14]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1200,7 +1252,7 @@ func (x *ListFeaturedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeaturedRequest.ProtoReflect.Descriptor instead.
 func (*ListFeaturedRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{14}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListFeaturedRequest) GetCovers() bool {
@@ -1219,7 +1271,7 @@ type FeaturedBooks struct {
 
 func (x *FeaturedBooks) Reset() {
 	*x = FeaturedBooks{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[15]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1231,7 +1283,7 @@ func (x *FeaturedBooks) String() string {
 func (*FeaturedBooks) ProtoMessage() {}
 
 func (x *FeaturedBooks) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[15]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1244,7 +1296,7 @@ func (x *FeaturedBooks) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeaturedBooks.ProtoReflect.Descriptor instead.
 func (*FeaturedBooks) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{15}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *FeaturedBooks) GetPrints() []*FeaturedBook {
@@ -1271,7 +1323,7 @@ type FeaturedBook struct {
 
 func (x *FeaturedBook) Reset() {
 	*x = FeaturedBook{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[16]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1283,7 +1335,7 @@ func (x *FeaturedBook) String() string {
 func (*FeaturedBook) ProtoMessage() {}
 
 func (x *FeaturedBook) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[16]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1296,7 +1348,7 @@ func (x *FeaturedBook) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeaturedBook.ProtoReflect.Descriptor instead.
 func (*FeaturedBook) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{16}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *FeaturedBook) GetId() string {
@@ -1386,7 +1438,7 @@ type OrderView struct {
 
 func (x *OrderView) Reset() {
 	*x = OrderView{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[17]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1398,7 +1450,7 @@ func (x *OrderView) String() string {
 func (*OrderView) ProtoMessage() {}
 
 func (x *OrderView) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[17]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1411,7 +1463,7 @@ func (x *OrderView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrderView.ProtoReflect.Descriptor instead.
 func (*OrderView) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{17}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *OrderView) GetId() string {
@@ -1537,7 +1589,7 @@ type Shipment struct {
 
 func (x *Shipment) Reset() {
 	*x = Shipment{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[18]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1549,7 +1601,7 @@ func (x *Shipment) String() string {
 func (*Shipment) ProtoMessage() {}
 
 func (x *Shipment) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[18]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1562,7 +1614,7 @@ func (x *Shipment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Shipment.ProtoReflect.Descriptor instead.
 func (*Shipment) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{18}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Shipment) GetCarrier() string {
@@ -1600,7 +1652,7 @@ type PrintOptions struct {
 
 func (x *PrintOptions) Reset() {
 	*x = PrintOptions{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[19]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1612,7 +1664,7 @@ func (x *PrintOptions) String() string {
 func (*PrintOptions) ProtoMessage() {}
 
 func (x *PrintOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[19]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1625,7 +1677,7 @@ func (x *PrintOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrintOptions.ProtoReflect.Descriptor instead.
 func (*PrintOptions) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{19}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PrintOptions) GetOptions() []*PrintOption {
@@ -1680,7 +1732,7 @@ type PrintOption struct {
 
 func (x *PrintOption) Reset() {
 	*x = PrintOption{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[20]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1692,7 +1744,7 @@ func (x *PrintOption) String() string {
 func (*PrintOption) ProtoMessage() {}
 
 func (x *PrintOption) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[20]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1705,7 +1757,7 @@ func (x *PrintOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrintOption.ProtoReflect.Descriptor instead.
 func (*PrintOption) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{20}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PrintOption) GetId() string {
@@ -1746,7 +1798,7 @@ type PrintRequest struct {
 
 func (x *PrintRequest) Reset() {
 	*x = PrintRequest{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[21]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1758,7 +1810,7 @@ func (x *PrintRequest) String() string {
 func (*PrintRequest) ProtoMessage() {}
 
 func (x *PrintRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[21]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1771,7 +1823,7 @@ func (x *PrintRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrintRequest.ProtoReflect.Descriptor instead.
 func (*PrintRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{21}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PrintRequest) GetId() string {
@@ -1892,7 +1944,7 @@ type PriceLine struct {
 
 func (x *PriceLine) Reset() {
 	*x = PriceLine{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[22]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1904,7 +1956,7 @@ func (x *PriceLine) String() string {
 func (*PriceLine) ProtoMessage() {}
 
 func (x *PriceLine) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[22]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1917,7 +1969,7 @@ func (x *PriceLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PriceLine.ProtoReflect.Descriptor instead.
 func (*PriceLine) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{22}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PriceLine) GetVolume() int32 {
@@ -1967,7 +2019,7 @@ type BookEstimate struct {
 
 func (x *BookEstimate) Reset() {
 	*x = BookEstimate{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[23]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1979,7 +2031,7 @@ func (x *BookEstimate) String() string {
 func (*BookEstimate) ProtoMessage() {}
 
 func (x *BookEstimate) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[23]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1992,7 +2044,7 @@ func (x *BookEstimate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BookEstimate.ProtoReflect.Descriptor instead.
 func (*BookEstimate) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{23}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *BookEstimate) GetEstimated() bool {
@@ -2036,7 +2088,7 @@ type ShippingOption struct {
 
 func (x *ShippingOption) Reset() {
 	*x = ShippingOption{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[24]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2048,7 +2100,7 @@ func (x *ShippingOption) String() string {
 func (*ShippingOption) ProtoMessage() {}
 
 func (x *ShippingOption) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[24]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2061,7 +2113,7 @@ func (x *ShippingOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShippingOption.ProtoReflect.Descriptor instead.
 func (*ShippingOption) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{24}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ShippingOption) GetLevel() string {
@@ -2119,7 +2171,7 @@ type CheckoutQuote struct {
 
 func (x *CheckoutQuote) Reset() {
 	*x = CheckoutQuote{}
-	mi := &file_api_v1_sourcebound_proto_msgTypes[25]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2131,7 +2183,7 @@ func (x *CheckoutQuote) String() string {
 func (*CheckoutQuote) ProtoMessage() {}
 
 func (x *CheckoutQuote) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_sourcebound_proto_msgTypes[25]
+	mi := &file_api_v1_sourcebound_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2144,7 +2196,7 @@ func (x *CheckoutQuote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutQuote.ProtoReflect.Descriptor instead.
 func (*CheckoutQuote) Descriptor() ([]byte, []int) {
-	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{25}
+	return file_api_v1_sourcebound_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CheckoutQuote) GetQuoteId() string {
@@ -2302,7 +2354,9 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\tIdRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"3\n" +
 	"\x0fRepositoryAbout\x12 \n" +
-	"\vdescription\x18\x01 \x01(\tR\vdescription\"p\n" +
+	"\vdescription\x18\x01 \x01(\tR\vdescription\",\n" +
+	"\x14ApprovalEmailRequest\x12\x14\n" +
+	"\x05email\x18\x01 \x01(\tR\x05email\"p\n" +
 	"\x0eContactRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12\x14\n" +
 	"\x05order\x18\x02 \x01(\tR\x05order\x12\x18\n" +
@@ -2314,7 +2368,7 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\x05color\x18\x03 \x01(\tR\x05color\x12#\n" +
 	"\rornament_path\x18\x04 \x01(\tR\fornamentPath\x12\x12\n" +
 	"\x04date\x18\x05 \x01(\tR\x04date\x12\x18\n" +
-	"\avolumes\x18\x06 \x01(\x05R\avolumes\"\xeb\x03\n" +
+	"\avolumes\x18\x06 \x01(\x05R\avolumes\"\xa5\x04\n" +
 	"\fSnapshotView\x12/\n" +
 	"\x03job\x18\x01 \x01(\v2\x1d.sourcebound.v1.RepositoryJobR\x03job\x12\x1e\n" +
 	"\n" +
@@ -2329,7 +2383,8 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\fpricing_mode\x18\t \x01(\tR\vpricingMode\x12%\n" +
 	"\x0equote_shipping\x18\n" +
 	" \x01(\bR\rquoteShipping\x12&\n" +
-	"\x0fshow_admin_link\x18\v \x01(\bR\rshowAdminLink\"\xc0\x01\n" +
+	"\x0fshow_admin_link\x18\v \x01(\bR\rshowAdminLink\x128\n" +
+	"\x18approval_email_available\x18\f \x01(\bR\x16approvalEmailAvailable\"\xc0\x01\n" +
 	"\x11RepositoryHistory\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -2473,49 +2528,50 @@ func file_api_v1_sourcebound_proto_rawDescGZIP() []byte {
 	return file_api_v1_sourcebound_proto_rawDescData
 }
 
-var file_api_v1_sourcebound_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_api_v1_sourcebound_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_api_v1_sourcebound_proto_goTypes = []any{
-	(*Error)(nil),               // 0: sourcebound.v1.Error
-	(*SubmitRepository)(nil),    // 1: sourcebound.v1.SubmitRepository
-	(*RepositoryLookup)(nil),    // 2: sourcebound.v1.RepositoryLookup
-	(*RepositoryJob)(nil),       // 3: sourcebound.v1.RepositoryJob
-	(*RepositoryVolume)(nil),    // 4: sourcebound.v1.RepositoryVolume
-	(*SourceRequest)(nil),       // 5: sourcebound.v1.SourceRequest
-	(*HistoryRequest)(nil),      // 6: sourcebound.v1.HistoryRequest
-	(*IdRequest)(nil),           // 7: sourcebound.v1.IdRequest
-	(*RepositoryAbout)(nil),     // 8: sourcebound.v1.RepositoryAbout
-	(*ContactRequest)(nil),      // 9: sourcebound.v1.ContactRequest
-	(*CoverPreview)(nil),        // 10: sourcebound.v1.CoverPreview
-	(*SnapshotView)(nil),        // 11: sourcebound.v1.SnapshotView
-	(*RepositoryHistory)(nil),   // 12: sourcebound.v1.RepositoryHistory
-	(*HistoryPrint)(nil),        // 13: sourcebound.v1.HistoryPrint
-	(*ListFeaturedRequest)(nil), // 14: sourcebound.v1.ListFeaturedRequest
-	(*FeaturedBooks)(nil),       // 15: sourcebound.v1.FeaturedBooks
-	(*FeaturedBook)(nil),        // 16: sourcebound.v1.FeaturedBook
-	(*OrderView)(nil),           // 17: sourcebound.v1.OrderView
-	(*Shipment)(nil),            // 18: sourcebound.v1.Shipment
-	(*PrintOptions)(nil),        // 19: sourcebound.v1.PrintOptions
-	(*PrintOption)(nil),         // 20: sourcebound.v1.PrintOption
-	(*PrintRequest)(nil),        // 21: sourcebound.v1.PrintRequest
-	(*PriceLine)(nil),           // 22: sourcebound.v1.PriceLine
-	(*BookEstimate)(nil),        // 23: sourcebound.v1.BookEstimate
-	(*ShippingOption)(nil),      // 24: sourcebound.v1.ShippingOption
-	(*CheckoutQuote)(nil),       // 25: sourcebound.v1.CheckoutQuote
+	(*Error)(nil),                // 0: sourcebound.v1.Error
+	(*SubmitRepository)(nil),     // 1: sourcebound.v1.SubmitRepository
+	(*RepositoryLookup)(nil),     // 2: sourcebound.v1.RepositoryLookup
+	(*RepositoryJob)(nil),        // 3: sourcebound.v1.RepositoryJob
+	(*RepositoryVolume)(nil),     // 4: sourcebound.v1.RepositoryVolume
+	(*SourceRequest)(nil),        // 5: sourcebound.v1.SourceRequest
+	(*HistoryRequest)(nil),       // 6: sourcebound.v1.HistoryRequest
+	(*IdRequest)(nil),            // 7: sourcebound.v1.IdRequest
+	(*RepositoryAbout)(nil),      // 8: sourcebound.v1.RepositoryAbout
+	(*ApprovalEmailRequest)(nil), // 9: sourcebound.v1.ApprovalEmailRequest
+	(*ContactRequest)(nil),       // 10: sourcebound.v1.ContactRequest
+	(*CoverPreview)(nil),         // 11: sourcebound.v1.CoverPreview
+	(*SnapshotView)(nil),         // 12: sourcebound.v1.SnapshotView
+	(*RepositoryHistory)(nil),    // 13: sourcebound.v1.RepositoryHistory
+	(*HistoryPrint)(nil),         // 14: sourcebound.v1.HistoryPrint
+	(*ListFeaturedRequest)(nil),  // 15: sourcebound.v1.ListFeaturedRequest
+	(*FeaturedBooks)(nil),        // 16: sourcebound.v1.FeaturedBooks
+	(*FeaturedBook)(nil),         // 17: sourcebound.v1.FeaturedBook
+	(*OrderView)(nil),            // 18: sourcebound.v1.OrderView
+	(*Shipment)(nil),             // 19: sourcebound.v1.Shipment
+	(*PrintOptions)(nil),         // 20: sourcebound.v1.PrintOptions
+	(*PrintOption)(nil),          // 21: sourcebound.v1.PrintOption
+	(*PrintRequest)(nil),         // 22: sourcebound.v1.PrintRequest
+	(*PriceLine)(nil),            // 23: sourcebound.v1.PriceLine
+	(*BookEstimate)(nil),         // 24: sourcebound.v1.BookEstimate
+	(*ShippingOption)(nil),       // 25: sourcebound.v1.ShippingOption
+	(*CheckoutQuote)(nil),        // 26: sourcebound.v1.CheckoutQuote
 }
 var file_api_v1_sourcebound_proto_depIdxs = []int32{
 	3,  // 0: sourcebound.v1.RepositoryLookup.snapshot:type_name -> sourcebound.v1.RepositoryJob
 	4,  // 1: sourcebound.v1.RepositoryJob.volumes:type_name -> sourcebound.v1.RepositoryVolume
 	3,  // 2: sourcebound.v1.SnapshotView.job:type_name -> sourcebound.v1.RepositoryJob
-	10, // 3: sourcebound.v1.SnapshotView.cover_preview:type_name -> sourcebound.v1.CoverPreview
-	13, // 4: sourcebound.v1.RepositoryHistory.prints:type_name -> sourcebound.v1.HistoryPrint
-	10, // 5: sourcebound.v1.HistoryPrint.cover_preview:type_name -> sourcebound.v1.CoverPreview
-	16, // 6: sourcebound.v1.FeaturedBooks.prints:type_name -> sourcebound.v1.FeaturedBook
-	10, // 7: sourcebound.v1.FeaturedBook.cover_preview:type_name -> sourcebound.v1.CoverPreview
-	18, // 8: sourcebound.v1.OrderView.shipments:type_name -> sourcebound.v1.Shipment
-	20, // 9: sourcebound.v1.PrintOptions.options:type_name -> sourcebound.v1.PrintOption
-	22, // 10: sourcebound.v1.BookEstimate.lines:type_name -> sourcebound.v1.PriceLine
-	22, // 11: sourcebound.v1.CheckoutQuote.lines:type_name -> sourcebound.v1.PriceLine
-	24, // 12: sourcebound.v1.CheckoutQuote.shipping_options:type_name -> sourcebound.v1.ShippingOption
+	11, // 3: sourcebound.v1.SnapshotView.cover_preview:type_name -> sourcebound.v1.CoverPreview
+	14, // 4: sourcebound.v1.RepositoryHistory.prints:type_name -> sourcebound.v1.HistoryPrint
+	11, // 5: sourcebound.v1.HistoryPrint.cover_preview:type_name -> sourcebound.v1.CoverPreview
+	17, // 6: sourcebound.v1.FeaturedBooks.prints:type_name -> sourcebound.v1.FeaturedBook
+	11, // 7: sourcebound.v1.FeaturedBook.cover_preview:type_name -> sourcebound.v1.CoverPreview
+	19, // 8: sourcebound.v1.OrderView.shipments:type_name -> sourcebound.v1.Shipment
+	21, // 9: sourcebound.v1.PrintOptions.options:type_name -> sourcebound.v1.PrintOption
+	23, // 10: sourcebound.v1.BookEstimate.lines:type_name -> sourcebound.v1.PriceLine
+	23, // 11: sourcebound.v1.CheckoutQuote.lines:type_name -> sourcebound.v1.PriceLine
+	25, // 12: sourcebound.v1.CheckoutQuote.shipping_options:type_name -> sourcebound.v1.ShippingOption
 	13, // [13:13] is the sub-list for method output_type
 	13, // [13:13] is the sub-list for method input_type
 	13, // [13:13] is the sub-list for extension type_name
@@ -2528,14 +2584,14 @@ func file_api_v1_sourcebound_proto_init() {
 	if File_api_v1_sourcebound_proto != nil {
 		return
 	}
-	file_api_v1_sourcebound_proto_msgTypes[22].OneofWrappers = []any{}
+	file_api_v1_sourcebound_proto_msgTypes[23].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_sourcebound_proto_rawDesc), len(file_api_v1_sourcebound_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   26,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

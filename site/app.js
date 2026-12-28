@@ -169,6 +169,56 @@ async function repository(){
  if (!archive) lookup().then(data=>{head=data.currentSha;updatePreview(data);current.textContent=`Version to capture: current commit on ${data.branch} `;commitBadge(data.currentSha,current);const explain=el('small','. This identifies the exact version included in the book.',current)}).catch(error=>current.textContent=error.message);
  form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button');button.disabled=true;status.textContent='Queuing snapshot…';try{const values=new FormData(form);const submission={repositoryUrl:url,bookTitle:archive?values.get("bookTitle").trim():undefined,coverColor:values.get('coverColor'),edition:values.get('edition'),expectedSha:archive?undefined:head||(await lookup()).currentSha};if(submission.edition==='source'){submission.includePaths=values.get('include').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);submission.excludePaths=values.get('exclude').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}const job=await json('/v1/snapshots',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(submission)});location.href='snapshot.html?id='+encodeURIComponent(job.id)}catch(error){head=undefined;status.textContent=error.message}finally{button.disabled=false}});
 }
+function showLicenseReview(view) {
+ const {job}=view;
+ const review=el('section');
+ review.className='license-review';
+ review.innerHTML=`<p>Open-source doesn't automatically mean "print and resell without checking." It can still have restrictions on copying, distribution, and commercial use. Source Bound reads license metadata and embeds the right notices in the book. If the terms are missing, ambiguous, or conflicting, the snapshot gets held for manual review before PDFs or prints can go through.</p>
+<p><strong>If you’re waiting on a review:</strong> <a href="contact.html">Reach out</a> if I haven’t cleared it within a few days.</p>
+<p><strong>If you maintain the repo:</strong> Clean up the license setup and resubmit. A single top-level <code>LICENSE</code> file is easiest (subdirectory <code>LICENSE</code> files are fine too, as long as every file matches an accepted license with no extra comments or headings). <a href="https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-license-to-a-repository">GitHub can generate one for you.</a></p>
+<p><strong>Accepted licenses:</strong> <code>AGPL-3.0</code>, <code>AGPL-3.0-only</code>, <code>GPL-2.0</code>, <code>GPL-3.0</code>, <code>MIT</code>, <code>BSD-2-Clause</code>, <code>BSD-3-Clause</code>, <code>BSD-4-Clause</code>, <code>Apache-2.0</code>, <code>ISC</code>, <code>MIT-0</code>, <code>Zlib</code>, <code>PostgreSQL</code>, <code>Python-2.0</code>, <code>Artistic-2.0</code>, <code>CC0-1.0</code>, <code>Unlicense</code>, and <code>0BSD</code>.</p>`;
+ if(view.approvalEmailAvailable) approvalEmailForm(job.id,review.querySelector('p:nth-child(2)'));
+ const issue=job.licenseId || ({
+  missing:'No license found',
+  unverified:'No license check available',
+  review:'Unrecognized or conflicting license terms'
+ })[job.licenseStatus] || 'License needs review';
+ const result=el('p',undefined,review);
+ el('strong','Detected license issue: ',result);
+ el('code',issue,result);
+}
+
+function approvalEmailForm(id,before) {
+ const form=document.createElement('form');
+ before.before(form);
+ form.className='approval-email';
+ const prompt=el('p',"Get notified if this book's license is approved",form);
+ const label=el('label','Email address',form);
+ const input=el('input',undefined,label);
+ Object.assign(input,{type:'email',autocomplete:'email',required:true,maxLength:254});
+ const button=el('button','Email me if approved',form);
+ const status=el('p',undefined,form);
+ status.setAttribute('role','status');
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  button.disabled=true;
+  status.textContent='Saving your request…';
+  try {
+   const response=await fetch(API+'/v1/snapshots/'+encodeURIComponent(id)+'/approval-email',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:input.value.trim()})
+   });
+   if(!response.ok) throw new Error((await response.json()).message||'Could not save your request.');
+   prompt.remove();
+   label.remove();
+   button.remove();
+   status.textContent='We’ll email you if this book is approved.';
+  } catch(error) {
+   status.textContent=error.message;
+   button.disabled=false;
+  }
+ });
+}
+
 async function snapshot(){
  const id=params.get('id');if(!id)throw new Error('Snapshot ID is missing.');
  const view=await json('/v1/snapshots/'+encodeURIComponent(id)+'/view');
@@ -199,37 +249,34 @@ async function snapshot(){
  if(job.status==='queued'||job.status==='running')el('p',job.status==='queued'?'Your snapshot is in the queue. This page will update automatically when PDF generation starts.':'We’re formatting the selected files into print-ready volumes. This page will update automatically when they’re ready.');
  if(job.status==='ready'&&hasDownloads&&!view.licenseReviewRequired){const ready=el('p',view.checkoutAvailable?'Ready to print. This edition is available to download and order.':'This edition is available to download.');ready.className='ready-status';}
  if(job.error)el('p',job.error);
- const editionInfo=el('section');editionInfo.className='edition-info';el('h2','About this edition',editionInfo);
- if(job.commitSha && !archive){
-  const match=job.repositoryUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/i);
-  if(match){
-   const commitLink=link('View commit on GitHub',`https://github.com/${match[1]}/commit/${job.commitSha}`,editionInfo);
-   commitLink.target='_blank';
-   commitLink.rel='noopener noreferrer';
-  }
- }
- if(job.licenseId)el('p','License: '+job.licenseId,editionInfo);
- if(hasDownloads){const totalPages=(view.printPageCounts||[]).reduce((sum,pages)=>sum+(Number(pages)||0),0);el('p',`${view.printFileCount} ${view.printFileCount===1?'volume':'volumes'} · ${totalPages} pages`,editionInfo).className='book-summary';}
- if(coverPalette[job.coverColor])el('p',coverPalette[job.coverColor][0]+' Library cover',editionInfo);
- if (hasDownloads) showFrontCover(editionInfo, view.coverPreview, `${API}/repositories/${encodeURIComponent(id)}/print-files/1/cover.pdf`, true);
  if(view.licenseReviewRequired){
-  el('p',job.licenseMessage||'We need to review the project’s license before its PDFs can be downloaded or printed. This helps confirm the code can be distributed in book form.');
-  if(job.licenseStatus==='missing'){
-   const help=el('p','If you own the project, add a license granting the intended permissions and generate a new snapshot. ');
-   link('GitHub’s guide to adding a license', 'https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/adding-a-license-to-a-repository',help);
+  showLicenseReview(view);
+ } else {
+  const editionInfo=el('section');editionInfo.className='edition-info';el('h2','About this edition',editionInfo);
+  if(job.commitSha && !archive){
+   const match=job.repositoryUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/i);
+   if(match){
+    const commitLink=link('View commit on GitHub',`https://github.com/${match[1]}/commit/${job.commitSha}`,editionInfo);
+    commitLink.target='_blank';
+    commitLink.rel='noopener noreferrer';
+   }
   }
- }
- if(hasDownloads){
-  const downloads=el('div',undefined,editionInfo);downloads.className='pdf-downloads';el('h3','Review the PDFs',downloads);el('p','The interior contains the source listings, contents, and recovery instructions. Each PDF opens in a new tab.',downloads);
-  const list=el('ul',undefined,downloads);
-  list.className='volume-downloads';
-  for(let number=1;number<=view.printFileCount;number++){
-   const pages=view.printPageCounts?.[number-1];
-   const row=el('li',`Volume ${number}${pages ? ' · '+pages+' pages' : ''} · `,list);
-   const base=`${API}/repositories/${encodeURIComponent(id)}/print-files/${number}`;
-   const interior=link('View interior PDF',base+'/interior.pdf',row);interior.setAttribute('aria-label',`View volume ${number} interior PDF`);interior.target='_blank';interior.rel='noopener noreferrer';
-   row.append(' · ');
-   const cover=link('View cover PDF',base+'/cover.pdf',row);cover.setAttribute('aria-label',`View volume ${number} cover PDF`);cover.target='_blank';cover.rel='noopener noreferrer';
+  if(job.licenseId)el('p','License: '+job.licenseId,editionInfo);
+  if(hasDownloads){const totalPages=(view.printPageCounts||[]).reduce((sum,pages)=>sum+(Number(pages)||0),0);el('p',`${view.printFileCount} ${view.printFileCount===1?'volume':'volumes'} · ${totalPages} pages`,editionInfo).className='book-summary';}
+  if(coverPalette[job.coverColor])el('p',coverPalette[job.coverColor][0]+' Library cover',editionInfo);
+  if (hasDownloads) showFrontCover(editionInfo, view.coverPreview, `${API}/repositories/${encodeURIComponent(id)}/print-files/1/cover.pdf`, true);
+  if(hasDownloads){
+   const downloads=el('div',undefined,editionInfo);downloads.className='pdf-downloads';el('h3','Review the PDFs',downloads);el('p','The interior contains the source listings, contents, and recovery instructions. Each PDF opens in a new tab.',downloads);
+   const list=el('ul',undefined,downloads);
+   list.className='volume-downloads';
+   for(let number=1;number<=view.printFileCount;number++){
+    const pages=view.printPageCounts?.[number-1];
+    const row=el('li',`Volume ${number}${pages ? ' · '+pages+' pages' : ''} · `,list);
+    const base=`${API}/repositories/${encodeURIComponent(id)}/print-files/${number}`;
+    const interior=link('View interior PDF',base+'/interior.pdf',row);interior.setAttribute('aria-label',`View volume ${number} interior PDF`);interior.target='_blank';interior.rel='noopener noreferrer';
+    row.append(' · ');
+    const cover=link('View cover PDF',base+'/cover.pdf',row);cover.setAttribute('aria-label',`View volume ${number} cover PDF`);cover.target='_blank';cover.rel='noopener noreferrer';
+   }
   }
  }
  if(view.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','Choose your volumes and print options, then review your price. Enter your address to see available delivery options in USD.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}

@@ -7,7 +7,7 @@ import (
 )
 
 func (job Job) CanDistribute(enforce bool) bool {
-	return !enforce || job.License.AutoApproved() || (job.licenseReviewed && strings.TrimSpace(job.ReviewBasis) != "" && (!job.ReviewAtCostOnly || job.AtCost))
+	return !enforce || job.License.Distributable(job.licenseReviewed, job.ReviewBasis, job.ReviewAtCostOnly, job.AtCost)
 }
 
 func (job Job) LicenseStatus() string {
@@ -41,10 +41,10 @@ func (job Job) LicenseMessage(enforce bool) string {
 		}
 		return "An allowlisted license was detected. Review the included files and printed notices before selling copies."
 	case licensepkg.LicenseMissing:
-		return "No root license was identified at this commit. Confirm permission to reproduce and sell the included files."
+		return "No root license was identified at this commit."
 	case licensepkg.LicenseReview:
-		return "This commit has unfamiliar, mixed, or separately licensed material. Review the included files before distributing this edition."
+		return "This commit has unfamiliar, mixed, or separately licensed material."
 	default:
-		return "This snapshot has no saved license check. Take a new snapshot to check the license at its commit."
+		return "No license check is available for this snapshot."
 	}
 }

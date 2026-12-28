@@ -22,6 +22,11 @@ async function checkoutPage() {
  el('p',details.join(' · '),book);
  link('Back to the PDFs',snapshotURL,book);
  showFrontCover(book,view.coverPreview,snapshotURL);
+ if(view.licenseReviewRequired){
+  el('h2','License review needed before checkout');
+  showLicenseReview(view);
+  return;
+ }
  if(!view.checkoutAvailable){el('p',job.licenseMessage||'This book is not available for checkout yet.');return}
  function orderWarning(parent) {
   const notice = el('p', undefined, parent);

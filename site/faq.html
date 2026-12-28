@@ -16,8 +16,8 @@
     <a class="wordmark" href="./">Source Bound</a>
     <nav aria-label="Main navigation">
       <a href="featured.html">Featured Books</a>
-      <a href="index.html#lookup">Make a book</a>
-      <a href="/book-recovery">Recover</a>
+      <a href="index.html#lookup">New Book</a>
+      <a href="/book-recovery">Recover Scans</a>
       <a href="faq.html" aria-current="page">FAQ</a>
     </nav>
   </header>
@@ -75,12 +75,12 @@
       <li><strong>Database:</strong> Amazon DynamoDB stores repository snapshots, license assessments, orders, and background job state. A single-table design with global secondary indexes supports repository history, administrative queries, and outstanding work.</li>
       <li><strong>Job queue:</strong> The API records new jobs in DynamoDB. DynamoDB Streams triggers independent Lambda workers for PDF generation and order fulfillment. You can close your browser while a book is being generated, and a large repository can be processed while other orders go to print.</li>
       <li><strong>Retries and monitoring:</strong> Workers claim jobs using time-limited leases. Optimistic concurrency control and conditional writes prevent stale workers from overwriting newer results. If a worker exhausts its retries, Lambda sends a failure record to an Amazon SQS dead-letter queue. CloudWatch monitors the queue, and Amazon SNS sends me email alerts.</li>
-      <li><strong>Book production:</strong> Go code analyzes software licenses, formats source files, generates tables of contents, and divides large repositories into volumes of up to 800 pages. Mathematical algorithms generate the cover ornaments, and <a href="https://github.com/signintech/gopdf">GoPDF</a> produces the print-ready PDFs.</li>
+      <li><strong>Book production:</strong> Go code analyzes software licenses (with <a href="https://github.com/google/licensecheck">LicenseCheck</a>), formats source files, generates tables of contents, and divides large repositories into volumes of up to 800 pages. Mathematical algorithms generate the cover ornaments, and <a href="https://github.com/signintech/gopdf">GoPDF</a> produces the print-ready PDFs.</li>
       <li><strong>Storage:</strong> Amazon S3 stores the generated books separately from the database. Temporary signed URLs give readers access to individual PDFs without routing the files through the application.</li>
       <li><strong>Payments:</strong> Stripe Checkout provides a hosted payment page and securely collects payment information. Stripe Tax handles applicable sales tax calculations when enabled.</li>
       <li><strong>Printing and shipping:</strong> Once payment is confirmed, a fulfillment worker submits the order to <a href="https://www.lulu.com/sell/sell-on-your-site/print-api">Lulu’s Print API</a>. Lulu downloads the PDFs directly from S3, prints and binds the books, and ships them to the customer.</li>
       <li><strong>Webhooks and reconciliation:</strong> Signed webhooks from Stripe and Lulu communicate payment and fulfillment updates. A scheduled Lambda function runs every 30 minutes to reconcile outstanding orders, recover missed updates, and identify interrupted submissions that require manual review.</li>
-      <li><strong>Emails:</strong> Customers recieve order confirmations, shipping updates, and other important notifications via email through Amazon SES.</li>
+      <li><strong>Emails:</strong> Customers recieve order confirmations, shipping updates, and other important notifications via email through Amazon SES. Customers can also subscribe to receive notifications if a book with an inconclusive license is approved.</li>
       <li><strong>Scan recovery:</strong> A custom optical character recognition (OCR) system uses the calibration page to learn how individual characters appear after printing and scanning. It detects paper boundaries, reconstructs the original files, and verifies their SHA-256 checksums against the table of contents before returning a ZIP archive. The recovery software can also run entirely offline.</li>
       <li><strong>Administration:</strong> A private administrative interface allows me to manage orders, reconcile fulfillment issues, review software licenses, and curate featured books.</li>
       <li><strong>Infrastructure:</strong> The AWS infrastructure is defined as code using AWS SAM and CloudFormation, with separate staging and production environments.</li>

@@ -98,7 +98,10 @@ func newLambdaHandler(jobs *application, handler http.Handler) func(context.Cont
 }
 
 func (jobs *application) processRecord(ctx context.Context, r storepkg.StoredRecord) error {
-	if r.PendingEmail() == "pending" {
+	if r.Kind == "snapshot" && r.PendingEmail() == "pending" {
+		return jobs.sendApprovalEmail(ctx, r.ID, awspkg.SendOrderEmail)
+	}
+	if r.Kind == "order" && r.PendingEmail() == "pending" {
 		if err := jobs.fulfillment().SendOrderEmail(ctx, r.ID, awspkg.SendOrderEmail); err != nil {
 			log.Printf("Order email for %s failed: %v", r.ID, err)
 		}
@@ -150,14 +153,20 @@ func (jobs *application) processRecord(ctx context.Context, r storepkg.StoredRec
 
 func (jobs *application) refreshOrders(ctx context.Context) error {
 	service := jobs.fulfillment()
-	if service.OrderEmailFrom != "" {
+	if service.OrderEmailFrom != "" || approvalSender() != "" {
 		for _, state := range []string{"claimed", "pending"} {
-			rows, err := jobs.store.ListOrderEmails(ctx, state)
+			rows, err := jobs.store.ListPendingEmails(ctx, state)
 			if err != nil {
 				log.Printf("Could not list order emails: %v", err)
 				continue
 			}
 			for _, r := range rows {
+				if r.Kind == "snapshot" {
+					if err := jobs.sendApprovalEmail(ctx, r.ID, awspkg.SendOrderEmail); err != nil {
+						log.Printf("Approval email for snapshot %s failed: %v", r.ID, err)
+					}
+					continue
+				}
 				if r.EmailClaimUntil > time.Now().Unix() {
 					continue
 				}

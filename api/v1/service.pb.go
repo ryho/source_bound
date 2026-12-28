@@ -1619,7 +1619,7 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\rtotal_details\x18\v \x01(\v2\".sourcebound.v1.StripeEvent.TotalsR\ftotalDetails\x12X\n" +
 	"\x13presentment_details\x18\f \x01(\v2'.sourcebound.v1.StripeEvent.PresentmentR\x12presentmentDetails\x1aC\n" +
 	"\x04Data\x12;\n" +
-	"\x06object\x18\x01 \x01(\v2#.sourcebound.v1.StripeEvent.SessionR\x06object2\xd1\x19\n" +
+	"\x06object\x18\x01 \x01(\v2#.sourcebound.v1.StripeEvent.SessionR\x06object2\xd4\x1a\n" +
 	"\vSourceBound\x12f\n" +
 	"\vRecoverBook\x12\".sourcebound.v1.RecoverBookRequest\x1a\x18.sourcebound.v1.Download\"\x19\xca\xf3\x18\x15POST /v1/recover-book\x12J\n" +
 	"\x06Health\x12\x16.google.protobuf.Empty\x1a\x16.google.protobuf.Empty\"\x10\xca\xf3\x18\fGET /healthz\x12W\n" +
@@ -1631,7 +1631,8 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\fListFeatured\x12#.sourcebound.v1.ListFeaturedRequest\x1a\x1d.sourcebound.v1.FeaturedBooks\"\x14\xca\xf3\x18\x10GET /v1/featured\x12i\n" +
 	"\x0eCreateSnapshot\x12 .sourcebound.v1.SubmitRepository\x1a\x1d.sourcebound.v1.RepositoryJob\"\x16\xca\xf3\x18\x12POST /v1/snapshots\x12c\n" +
 	"\vGetSnapshot\x12\x19.sourcebound.v1.IdRequest\x1a\x1d.sourcebound.v1.RepositoryJob\"\x1a\xca\xf3\x18\x16GET /v1/snapshots/{id}\x12k\n" +
-	"\x0fGetSnapshotView\x12\x19.sourcebound.v1.IdRequest\x1a\x1c.sourcebound.v1.SnapshotView\"\x1f\xca\xf3\x18\x1bGET /v1/snapshots/{id}/view\x12Y\n" +
+	"\x0fGetSnapshotView\x12\x19.sourcebound.v1.IdRequest\x1a\x1c.sourcebound.v1.SnapshotView\"\x1f\xca\xf3\x18\x1bGET /v1/snapshots/{id}/view\x12\x80\x01\n" +
+	"\x14RequestApprovalEmail\x12$.sourcebound.v1.ApprovalEmailRequest\x1a\x16.google.protobuf.Empty\"*\xca\xf3\x18&POST /v1/snapshots/{id}/approval-email\x12Y\n" +
 	"\bGetOrder\x12\x19.sourcebound.v1.IdRequest\x1a\x19.sourcebound.v1.OrderView\"\x17\xca\xf3\x18\x13GET /v1/orders/{id}\x12\x87\x01\n" +
 	"\x11DownloadPrintFile\x12 .sourcebound.v1.PrintFileRequest\x1a\x18.sourcebound.v1.Download\"6\xca\xf3\x182GET /repositories/{id}/print-files/{number}/{file}\x12Q\n" +
 	"\tAdminHome\x12\x16.google.protobuf.Empty\x1a\x18.sourcebound.v1.HtmlPage\"\x12\xca\xf3\x18\x0eGET /admin/{$}\x12Z\n" +
@@ -1703,17 +1704,18 @@ var file_api_v1_service_proto_goTypes = []any{
 	(*ListFeaturedRequest)(nil),        // 29: sourcebound.v1.ListFeaturedRequest
 	(*SubmitRepository)(nil),           // 30: sourcebound.v1.SubmitRepository
 	(*IdRequest)(nil),                  // 31: sourcebound.v1.IdRequest
-	(*PrintRequest)(nil),               // 32: sourcebound.v1.PrintRequest
-	(*RepositoryLookup)(nil),           // 33: sourcebound.v1.RepositoryLookup
-	(*RepositoryAbout)(nil),            // 34: sourcebound.v1.RepositoryAbout
-	(*RepositoryHistory)(nil),          // 35: sourcebound.v1.RepositoryHistory
-	(*FeaturedBooks)(nil),              // 36: sourcebound.v1.FeaturedBooks
-	(*RepositoryJob)(nil),              // 37: sourcebound.v1.RepositoryJob
-	(*SnapshotView)(nil),               // 38: sourcebound.v1.SnapshotView
-	(*OrderView)(nil),                  // 39: sourcebound.v1.OrderView
-	(*PrintOptions)(nil),               // 40: sourcebound.v1.PrintOptions
-	(*CheckoutQuote)(nil),              // 41: sourcebound.v1.CheckoutQuote
-	(*BookEstimate)(nil),               // 42: sourcebound.v1.BookEstimate
+	(*ApprovalEmailRequest)(nil),       // 32: sourcebound.v1.ApprovalEmailRequest
+	(*PrintRequest)(nil),               // 33: sourcebound.v1.PrintRequest
+	(*RepositoryLookup)(nil),           // 34: sourcebound.v1.RepositoryLookup
+	(*RepositoryAbout)(nil),            // 35: sourcebound.v1.RepositoryAbout
+	(*RepositoryHistory)(nil),          // 36: sourcebound.v1.RepositoryHistory
+	(*FeaturedBooks)(nil),              // 37: sourcebound.v1.FeaturedBooks
+	(*RepositoryJob)(nil),              // 38: sourcebound.v1.RepositoryJob
+	(*SnapshotView)(nil),               // 39: sourcebound.v1.SnapshotView
+	(*OrderView)(nil),                  // 40: sourcebound.v1.OrderView
+	(*PrintOptions)(nil),               // 41: sourcebound.v1.PrintOptions
+	(*CheckoutQuote)(nil),              // 42: sourcebound.v1.CheckoutQuote
+	(*BookEstimate)(nil),               // 43: sourcebound.v1.BookEstimate
 }
 var file_api_v1_service_proto_depIdxs = []int32{
 	13, // 0: sourcebound.v1.LuluEvent.data:type_name -> sourcebound.v1.LuluEvent.Job
@@ -1739,60 +1741,62 @@ var file_api_v1_service_proto_depIdxs = []int32{
 	30, // 20: sourcebound.v1.SourceBound.CreateSnapshot:input_type -> sourcebound.v1.SubmitRepository
 	31, // 21: sourcebound.v1.SourceBound.GetSnapshot:input_type -> sourcebound.v1.IdRequest
 	31, // 22: sourcebound.v1.SourceBound.GetSnapshotView:input_type -> sourcebound.v1.IdRequest
-	31, // 23: sourcebound.v1.SourceBound.GetOrder:input_type -> sourcebound.v1.IdRequest
-	1,  // 24: sourcebound.v1.SourceBound.DownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
-	25, // 25: sourcebound.v1.SourceBound.AdminHome:input_type -> google.protobuf.Empty
-	25, // 26: sourcebound.v1.SourceBound.AdminFeatured:input_type -> google.protobuf.Empty
-	6,  // 27: sourcebound.v1.SourceBound.UpdateFeatured:input_type -> sourcebound.v1.FeaturedRequest
-	25, // 28: sourcebound.v1.SourceBound.ListLicenses:input_type -> google.protobuf.Empty
-	31, // 29: sourcebound.v1.SourceBound.ReviewLicense:input_type -> sourcebound.v1.IdRequest
-	7,  // 30: sourcebound.v1.SourceBound.ApproveLicense:input_type -> sourcebound.v1.ApprovalRequest
-	9,  // 31: sourcebound.v1.SourceBound.DeleteSnapshot:input_type -> sourcebound.v1.DeleteRequest
-	8,  // 32: sourcebound.v1.SourceBound.SetPricing:input_type -> sourcebound.v1.PricingRequest
-	10, // 33: sourcebound.v1.SourceBound.RebuildSnapshot:input_type -> sourcebound.v1.RebuildRequest
-	1,  // 34: sourcebound.v1.SourceBound.AdminDownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
-	5,  // 35: sourcebound.v1.SourceBound.SubscribeLulu:input_type -> sourcebound.v1.ReviewRequest
-	25, // 36: sourcebound.v1.SourceBound.ListOrders:input_type -> google.protobuf.Empty
-	5,  // 37: sourcebound.v1.SourceBound.ReconcileOrder:input_type -> sourcebound.v1.ReviewRequest
-	25, // 38: sourcebound.v1.SourceBound.GetPrintOptions:input_type -> google.protobuf.Empty
-	32, // 39: sourcebound.v1.SourceBound.QuoteCheckout:input_type -> sourcebound.v1.PrintRequest
-	32, // 40: sourcebound.v1.SourceBound.EstimateBooks:input_type -> sourcebound.v1.PrintRequest
-	32, // 41: sourcebound.v1.SourceBound.StartCheckout:input_type -> sourcebound.v1.PrintRequest
-	12, // 42: sourcebound.v1.SourceBound.StripeWebhook:input_type -> sourcebound.v1.StripeEvent
-	11, // 43: sourcebound.v1.SourceBound.LuluWebhook:input_type -> sourcebound.v1.LuluEvent
-	4,  // 44: sourcebound.v1.SourceBound.RecoverBook:output_type -> sourcebound.v1.Download
-	25, // 45: sourcebound.v1.SourceBound.Health:output_type -> google.protobuf.Empty
-	25, // 46: sourcebound.v1.SourceBound.Contact:output_type -> google.protobuf.Empty
-	33, // 47: sourcebound.v1.SourceBound.LookupRepository:output_type -> sourcebound.v1.RepositoryLookup
-	34, // 48: sourcebound.v1.SourceBound.GetRepositoryAbout:output_type -> sourcebound.v1.RepositoryAbout
-	35, // 49: sourcebound.v1.SourceBound.ListPrints:output_type -> sourcebound.v1.RepositoryHistory
-	36, // 50: sourcebound.v1.SourceBound.ListFeatured:output_type -> sourcebound.v1.FeaturedBooks
-	37, // 51: sourcebound.v1.SourceBound.CreateSnapshot:output_type -> sourcebound.v1.RepositoryJob
-	37, // 52: sourcebound.v1.SourceBound.GetSnapshot:output_type -> sourcebound.v1.RepositoryJob
-	38, // 53: sourcebound.v1.SourceBound.GetSnapshotView:output_type -> sourcebound.v1.SnapshotView
-	39, // 54: sourcebound.v1.SourceBound.GetOrder:output_type -> sourcebound.v1.OrderView
-	4,  // 55: sourcebound.v1.SourceBound.DownloadPrintFile:output_type -> sourcebound.v1.Download
-	3,  // 56: sourcebound.v1.SourceBound.AdminHome:output_type -> sourcebound.v1.HtmlPage
-	3,  // 57: sourcebound.v1.SourceBound.AdminFeatured:output_type -> sourcebound.v1.HtmlPage
-	2,  // 58: sourcebound.v1.SourceBound.UpdateFeatured:output_type -> sourcebound.v1.Redirect
-	3,  // 59: sourcebound.v1.SourceBound.ListLicenses:output_type -> sourcebound.v1.HtmlPage
-	3,  // 60: sourcebound.v1.SourceBound.ReviewLicense:output_type -> sourcebound.v1.HtmlPage
-	2,  // 61: sourcebound.v1.SourceBound.ApproveLicense:output_type -> sourcebound.v1.Redirect
-	2,  // 62: sourcebound.v1.SourceBound.DeleteSnapshot:output_type -> sourcebound.v1.Redirect
-	2,  // 63: sourcebound.v1.SourceBound.SetPricing:output_type -> sourcebound.v1.Redirect
-	2,  // 64: sourcebound.v1.SourceBound.RebuildSnapshot:output_type -> sourcebound.v1.Redirect
-	4,  // 65: sourcebound.v1.SourceBound.AdminDownloadPrintFile:output_type -> sourcebound.v1.Download
-	2,  // 66: sourcebound.v1.SourceBound.SubscribeLulu:output_type -> sourcebound.v1.Redirect
-	3,  // 67: sourcebound.v1.SourceBound.ListOrders:output_type -> sourcebound.v1.HtmlPage
-	2,  // 68: sourcebound.v1.SourceBound.ReconcileOrder:output_type -> sourcebound.v1.Redirect
-	40, // 69: sourcebound.v1.SourceBound.GetPrintOptions:output_type -> sourcebound.v1.PrintOptions
-	41, // 70: sourcebound.v1.SourceBound.QuoteCheckout:output_type -> sourcebound.v1.CheckoutQuote
-	42, // 71: sourcebound.v1.SourceBound.EstimateBooks:output_type -> sourcebound.v1.BookEstimate
-	2,  // 72: sourcebound.v1.SourceBound.StartCheckout:output_type -> sourcebound.v1.Redirect
-	25, // 73: sourcebound.v1.SourceBound.StripeWebhook:output_type -> google.protobuf.Empty
-	25, // 74: sourcebound.v1.SourceBound.LuluWebhook:output_type -> google.protobuf.Empty
-	44, // [44:75] is the sub-list for method output_type
-	13, // [13:44] is the sub-list for method input_type
+	32, // 23: sourcebound.v1.SourceBound.RequestApprovalEmail:input_type -> sourcebound.v1.ApprovalEmailRequest
+	31, // 24: sourcebound.v1.SourceBound.GetOrder:input_type -> sourcebound.v1.IdRequest
+	1,  // 25: sourcebound.v1.SourceBound.DownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
+	25, // 26: sourcebound.v1.SourceBound.AdminHome:input_type -> google.protobuf.Empty
+	25, // 27: sourcebound.v1.SourceBound.AdminFeatured:input_type -> google.protobuf.Empty
+	6,  // 28: sourcebound.v1.SourceBound.UpdateFeatured:input_type -> sourcebound.v1.FeaturedRequest
+	25, // 29: sourcebound.v1.SourceBound.ListLicenses:input_type -> google.protobuf.Empty
+	31, // 30: sourcebound.v1.SourceBound.ReviewLicense:input_type -> sourcebound.v1.IdRequest
+	7,  // 31: sourcebound.v1.SourceBound.ApproveLicense:input_type -> sourcebound.v1.ApprovalRequest
+	9,  // 32: sourcebound.v1.SourceBound.DeleteSnapshot:input_type -> sourcebound.v1.DeleteRequest
+	8,  // 33: sourcebound.v1.SourceBound.SetPricing:input_type -> sourcebound.v1.PricingRequest
+	10, // 34: sourcebound.v1.SourceBound.RebuildSnapshot:input_type -> sourcebound.v1.RebuildRequest
+	1,  // 35: sourcebound.v1.SourceBound.AdminDownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
+	5,  // 36: sourcebound.v1.SourceBound.SubscribeLulu:input_type -> sourcebound.v1.ReviewRequest
+	25, // 37: sourcebound.v1.SourceBound.ListOrders:input_type -> google.protobuf.Empty
+	5,  // 38: sourcebound.v1.SourceBound.ReconcileOrder:input_type -> sourcebound.v1.ReviewRequest
+	25, // 39: sourcebound.v1.SourceBound.GetPrintOptions:input_type -> google.protobuf.Empty
+	33, // 40: sourcebound.v1.SourceBound.QuoteCheckout:input_type -> sourcebound.v1.PrintRequest
+	33, // 41: sourcebound.v1.SourceBound.EstimateBooks:input_type -> sourcebound.v1.PrintRequest
+	33, // 42: sourcebound.v1.SourceBound.StartCheckout:input_type -> sourcebound.v1.PrintRequest
+	12, // 43: sourcebound.v1.SourceBound.StripeWebhook:input_type -> sourcebound.v1.StripeEvent
+	11, // 44: sourcebound.v1.SourceBound.LuluWebhook:input_type -> sourcebound.v1.LuluEvent
+	4,  // 45: sourcebound.v1.SourceBound.RecoverBook:output_type -> sourcebound.v1.Download
+	25, // 46: sourcebound.v1.SourceBound.Health:output_type -> google.protobuf.Empty
+	25, // 47: sourcebound.v1.SourceBound.Contact:output_type -> google.protobuf.Empty
+	34, // 48: sourcebound.v1.SourceBound.LookupRepository:output_type -> sourcebound.v1.RepositoryLookup
+	35, // 49: sourcebound.v1.SourceBound.GetRepositoryAbout:output_type -> sourcebound.v1.RepositoryAbout
+	36, // 50: sourcebound.v1.SourceBound.ListPrints:output_type -> sourcebound.v1.RepositoryHistory
+	37, // 51: sourcebound.v1.SourceBound.ListFeatured:output_type -> sourcebound.v1.FeaturedBooks
+	38, // 52: sourcebound.v1.SourceBound.CreateSnapshot:output_type -> sourcebound.v1.RepositoryJob
+	38, // 53: sourcebound.v1.SourceBound.GetSnapshot:output_type -> sourcebound.v1.RepositoryJob
+	39, // 54: sourcebound.v1.SourceBound.GetSnapshotView:output_type -> sourcebound.v1.SnapshotView
+	25, // 55: sourcebound.v1.SourceBound.RequestApprovalEmail:output_type -> google.protobuf.Empty
+	40, // 56: sourcebound.v1.SourceBound.GetOrder:output_type -> sourcebound.v1.OrderView
+	4,  // 57: sourcebound.v1.SourceBound.DownloadPrintFile:output_type -> sourcebound.v1.Download
+	3,  // 58: sourcebound.v1.SourceBound.AdminHome:output_type -> sourcebound.v1.HtmlPage
+	3,  // 59: sourcebound.v1.SourceBound.AdminFeatured:output_type -> sourcebound.v1.HtmlPage
+	2,  // 60: sourcebound.v1.SourceBound.UpdateFeatured:output_type -> sourcebound.v1.Redirect
+	3,  // 61: sourcebound.v1.SourceBound.ListLicenses:output_type -> sourcebound.v1.HtmlPage
+	3,  // 62: sourcebound.v1.SourceBound.ReviewLicense:output_type -> sourcebound.v1.HtmlPage
+	2,  // 63: sourcebound.v1.SourceBound.ApproveLicense:output_type -> sourcebound.v1.Redirect
+	2,  // 64: sourcebound.v1.SourceBound.DeleteSnapshot:output_type -> sourcebound.v1.Redirect
+	2,  // 65: sourcebound.v1.SourceBound.SetPricing:output_type -> sourcebound.v1.Redirect
+	2,  // 66: sourcebound.v1.SourceBound.RebuildSnapshot:output_type -> sourcebound.v1.Redirect
+	4,  // 67: sourcebound.v1.SourceBound.AdminDownloadPrintFile:output_type -> sourcebound.v1.Download
+	2,  // 68: sourcebound.v1.SourceBound.SubscribeLulu:output_type -> sourcebound.v1.Redirect
+	3,  // 69: sourcebound.v1.SourceBound.ListOrders:output_type -> sourcebound.v1.HtmlPage
+	2,  // 70: sourcebound.v1.SourceBound.ReconcileOrder:output_type -> sourcebound.v1.Redirect
+	41, // 71: sourcebound.v1.SourceBound.GetPrintOptions:output_type -> sourcebound.v1.PrintOptions
+	42, // 72: sourcebound.v1.SourceBound.QuoteCheckout:output_type -> sourcebound.v1.CheckoutQuote
+	43, // 73: sourcebound.v1.SourceBound.EstimateBooks:output_type -> sourcebound.v1.BookEstimate
+	2,  // 74: sourcebound.v1.SourceBound.StartCheckout:output_type -> sourcebound.v1.Redirect
+	25, // 75: sourcebound.v1.SourceBound.StripeWebhook:output_type -> google.protobuf.Empty
+	25, // 76: sourcebound.v1.SourceBound.LuluWebhook:output_type -> google.protobuf.Empty
+	45, // [45:77] is the sub-list for method output_type
+	13, // [13:45] is the sub-list for method input_type
 	13, // [13:13] is the sub-list for extension type_name
 	12, // [12:13] is the sub-list for extension extendee
 	0,  // [0:12] is the sub-list for field type_name

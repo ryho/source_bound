@@ -23,6 +23,7 @@ func (jobs *application) snapshotViewHTTP(w http.ResponseWriter, r *http.Request
 	data := &apiv1.SnapshotView{ShowAdminLink: jobs.showAdminLink(r), Job: jobs.distributionMessage(job), Repository: job.Repository}
 	canDistribute := job.CanDistribute(jobs.enforceLicense)
 	data.LicenseReviewRequired = job.Status == "ready" && !canDistribute
+	data.ApprovalEmailAvailable = data.LicenseReviewRequired && job.PrintFileCount > 0 && approvalSender() != ""
 
 	if canDistribute && job.Status == "ready" {
 		data.CoverPreview = job.FrontCover()

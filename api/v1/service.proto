@@ -44,6 +44,9 @@ service SourceBound {
   rpc GetSnapshotView(IdRequest) returns (SnapshotView) {
     option (http) = "GET /v1/snapshots/{id}/view";
   }
+  rpc RequestApprovalEmail(ApprovalEmailRequest) returns (google.protobuf.Empty) {
+    option (http) = "POST /v1/snapshots/{id}/approval-email";
+  }
   rpc GetOrder(IdRequest) returns (OrderView) {
     option (http) = "GET /v1/orders/{id}";
   }
