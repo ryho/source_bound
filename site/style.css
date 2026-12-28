@@ -104,3 +104,13 @@ form label select{display:block;width:100%;margin-top:.35rem}
 .order-tracking div { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: baseline; }
 .order-tracking div + div { margin-top: .75rem; }
 .order-tracking span { font-variant-numeric: tabular-nums; }
+
+.checkout-book { margin-bottom: 1.5rem; }
+.checkout-book h1, .page-heading { color: #285442; }
+.checkout-book h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.5rem); }
+.checkout-book p { margin: .65rem 0; color: #48594e; }
+.checkout-book.with-front-cover { grid-template-columns: 8rem minmax(0, 1fr); }
+@media (max-width: 600px) {
+ .checkout-book.with-front-cover { grid-template-columns: 5.5rem minmax(0, 1fr); }
+ .checkout-book h1 { font-size: 1.45rem; }
+}

@@ -17,10 +17,10 @@ type PrintOption struct {
 }
 
 var PrintOptions = []PrintOption{
-	{"standard-matte", "Paperback · Matte · Standard Black & White", "0850X1100BWSTDPB060UW444MXX"},
-	{"standard-gloss", "Paperback · Gloss · Standard Black & White", "0850X1100BWSTDPB060UW444GXX"},
-	{"hardcover-matte", "Hardcover · Matte · Standard Black & White", "0850X1100BWSTDCW060UW444MXX"},
-	{"hardcover-gloss", "Hardcover · Gloss · Standard Black & White", "0850X1100BWSTDCW060UW444GXX"},
+	{"standard-matte", "Paperback · Matte · Black & White", "0850X1100BWSTDPB060UW444MXX"},
+	{"standard-gloss", "Paperback · Gloss · Black & White", "0850X1100BWSTDPB060UW444GXX"},
+	{"hardcover-matte", "Hardcover · Matte · Black & White", "0850X1100BWSTDCW060UW444MXX"},
+	{"hardcover-gloss", "Hardcover · Gloss · Black & White", "0850X1100BWSTDCW060UW444GXX"},
 }
 
 func HardcoverPackage(sku string) bool {
