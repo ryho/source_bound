@@ -232,7 +232,7 @@ async function snapshot(){
    const cover=link('View cover PDF',base+'/cover.pdf',row);cover.setAttribute('aria-label',`View volume ${number} cover PDF`);cover.target='_blank';cover.rel='noopener noreferrer';
   }
  }
- if(view.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','Choose your volumes and print options, then review your price. Printed orders ship to U.S. addresses.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}
+ if(view.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','Choose your volumes and print options, then review your price. Enter your address to see available delivery options in USD.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}
  if(job.omittedFiles?.length){const details=el('details');el('summary',`${job.omittedFiles.length} omitted files`,details);for(const file of job.omittedFiles)el('p',file,details)}
  if(view.showAdminLink)link('Manage this snapshot','/admin/licenses/'+encodeURIComponent(job.id),el('p'));
  if(job.status==='queued'||job.status==='running')setTimeout(()=>snapshot().catch(error=>el('p',error.message)),3000);
@@ -317,13 +317,15 @@ async function order() {
    }
   }
   const amounts = [
+   ['Paid', current.localPayment],
    ['Subtotal', current.subtotal],
    [current.shippingName ? 'Shipping · '+current.shippingName : 'Shipping', current.shipping],
-   ['Tax', current.tax], ['Total', current.total]
+   ['Tax', current.tax], [current.localPayment ? 'Total (USD)' : 'Total', current.total]
   ].filter(([,amount])=>amount);
   const values = amounts.flat();
   if (values.length !== totals.children.length || values.some((value,i)=>value!==totals.children[i].textContent)) {
    totals.replaceChildren();
+   totals.classList.toggle('local-payment',Boolean(current.localPayment));
    for (const [label,amount] of amounts) {
     el('dt',label,totals);
     el('dd',amount,totals);

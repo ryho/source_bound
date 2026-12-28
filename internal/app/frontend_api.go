@@ -73,6 +73,7 @@ func (jobs *application) orderViewHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	writeFrontendJSON(w, &apiv1.OrderView{
 		Shipments:    shipments,
+		LocalPayment: record.LocalPayment(),
 		ShippingName: record.ShippingName, CreatedAt: created,
 		Id: order.ID, Snapshot: order.Snapshot, Repository: order.Repository, Status: order.Status,
 		Subtotal: order.Subtotal, Shipping: order.Shipping, Tax: order.Tax, Total: order.Total,

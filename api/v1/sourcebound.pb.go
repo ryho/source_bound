@@ -1379,6 +1379,7 @@ type OrderView struct {
 	ShippingName  string                 `protobuf:"bytes,13,opt,name=shipping_name,json=shippingName,proto3" json:"shipping_name,omitempty"`
 	CreatedAt     string                 `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	Shipments     []*Shipment            `protobuf:"bytes,15,rep,name=shipments,proto3" json:"shipments,omitempty"`
+	LocalPayment  string                 `protobuf:"bytes,16,opt,name=local_payment,json=localPayment,proto3" json:"local_payment,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1518,6 +1519,13 @@ func (x *OrderView) GetShipments() []*Shipment {
 	return nil
 }
 
+func (x *OrderView) GetLocalPayment() string {
+	if x != nil {
+		return x.LocalPayment
+	}
+	return ""
+}
+
 type Shipment struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Carrier        string                 `protobuf:"bytes,1,opt,name=carrier,proto3" json:"carrier,omitempty"`
@@ -1579,14 +1587,15 @@ func (x *Shipment) GetTrackingUrls() []string {
 }
 
 type PrintOptions struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Options       []*PrintOption         `protobuf:"bytes,1,rep,name=options,proto3" json:"options,omitempty"`
-	Bindings      []string               `protobuf:"bytes,2,rep,name=bindings,proto3" json:"bindings,omitempty"`
-	Size          string                 `protobuf:"bytes,3,opt,name=size,proto3" json:"size,omitempty"`
-	Paper         string                 `protobuf:"bytes,4,opt,name=paper,proto3" json:"paper,omitempty"`
-	MaxCopies     int32                  `protobuf:"varint,5,opt,name=max_copies,json=maxCopies,proto3" json:"max_copies,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Options           []*PrintOption         `protobuf:"bytes,1,rep,name=options,proto3" json:"options,omitempty"`
+	Bindings          []string               `protobuf:"bytes,2,rep,name=bindings,proto3" json:"bindings,omitempty"`
+	Size              string                 `protobuf:"bytes,3,opt,name=size,proto3" json:"size,omitempty"`
+	Paper             string                 `protobuf:"bytes,4,opt,name=paper,proto3" json:"paper,omitempty"`
+	MaxCopies         int32                  `protobuf:"varint,5,opt,name=max_copies,json=maxCopies,proto3" json:"max_copies,omitempty"`
+	ShippingCountries []string               `protobuf:"bytes,6,rep,name=shipping_countries,json=shippingCountries,proto3" json:"shipping_countries,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PrintOptions) Reset() {
@@ -1654,6 +1663,13 @@ func (x *PrintOptions) GetMaxCopies() int32 {
 	return 0
 }
 
+func (x *PrintOptions) GetShippingCountries() []string {
+	if x != nil {
+		return x.ShippingCountries
+	}
+	return nil
+}
+
 type PrintOption struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1708,23 +1724,24 @@ func (x *PrintOption) GetLabel() string {
 
 // URL-encoded fields are validated after binding. The path supplies id.
 type PrintRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Selection     string                 `protobuf:"bytes,2,opt,name=selection,proto3" json:"selection,omitempty"`
-	Volume        []string               `protobuf:"bytes,3,rep,name=volume,proto3" json:"volume,omitempty"`
-	Copies        string                 `protobuf:"bytes,4,opt,name=copies,proto3" json:"copies,omitempty"`
-	PrintOption   string                 `protobuf:"bytes,5,opt,name=print_option,json=printOption,proto3" json:"print_option,omitempty"`
-	ShippingName  string                 `protobuf:"bytes,6,opt,name=shipping_name,json=shippingName,proto3" json:"shipping_name,omitempty"`
-	ShippingPhone string                 `protobuf:"bytes,7,opt,name=shipping_phone,json=shippingPhone,proto3" json:"shipping_phone,omitempty"`
-	ShippingLine1 string                 `protobuf:"bytes,8,opt,name=shipping_line1,json=shippingLine1,proto3" json:"shipping_line1,omitempty"`
-	ShippingLine2 string                 `protobuf:"bytes,9,opt,name=shipping_line2,json=shippingLine2,proto3" json:"shipping_line2,omitempty"`
-	ShippingCity  string                 `protobuf:"bytes,10,opt,name=shipping_city,json=shippingCity,proto3" json:"shipping_city,omitempty"`
-	ShippingState string                 `protobuf:"bytes,11,opt,name=shipping_state,json=shippingState,proto3" json:"shipping_state,omitempty"`
-	ShippingZip   string                 `protobuf:"bytes,12,opt,name=shipping_zip,json=shippingZip,proto3" json:"shipping_zip,omitempty"`
-	ShippingLevel string                 `protobuf:"bytes,13,opt,name=shipping_level,json=shippingLevel,proto3" json:"shipping_level,omitempty"`
-	QuoteId       string                 `protobuf:"bytes,14,opt,name=quote_id,json=quoteId,proto3" json:"quote_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Selection       string                 `protobuf:"bytes,2,opt,name=selection,proto3" json:"selection,omitempty"`
+	Volume          []string               `protobuf:"bytes,3,rep,name=volume,proto3" json:"volume,omitempty"`
+	Copies          string                 `protobuf:"bytes,4,opt,name=copies,proto3" json:"copies,omitempty"`
+	PrintOption     string                 `protobuf:"bytes,5,opt,name=print_option,json=printOption,proto3" json:"print_option,omitempty"`
+	ShippingName    string                 `protobuf:"bytes,6,opt,name=shipping_name,json=shippingName,proto3" json:"shipping_name,omitempty"`
+	ShippingPhone   string                 `protobuf:"bytes,7,opt,name=shipping_phone,json=shippingPhone,proto3" json:"shipping_phone,omitempty"`
+	ShippingLine1   string                 `protobuf:"bytes,8,opt,name=shipping_line1,json=shippingLine1,proto3" json:"shipping_line1,omitempty"`
+	ShippingLine2   string                 `protobuf:"bytes,9,opt,name=shipping_line2,json=shippingLine2,proto3" json:"shipping_line2,omitempty"`
+	ShippingCity    string                 `protobuf:"bytes,10,opt,name=shipping_city,json=shippingCity,proto3" json:"shipping_city,omitempty"`
+	ShippingState   string                 `protobuf:"bytes,11,opt,name=shipping_state,json=shippingState,proto3" json:"shipping_state,omitempty"`
+	ShippingZip     string                 `protobuf:"bytes,12,opt,name=shipping_zip,json=shippingZip,proto3" json:"shipping_zip,omitempty"`
+	ShippingLevel   string                 `protobuf:"bytes,13,opt,name=shipping_level,json=shippingLevel,proto3" json:"shipping_level,omitempty"`
+	QuoteId         string                 `protobuf:"bytes,14,opt,name=quote_id,json=quoteId,proto3" json:"quote_id,omitempty"`
+	ShippingCountry string                 `protobuf:"bytes,15,opt,name=shipping_country,json=shippingCountry,proto3" json:"shipping_country,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PrintRequest) Reset() {
@@ -1851,6 +1868,13 @@ func (x *PrintRequest) GetShippingLevel() string {
 func (x *PrintRequest) GetQuoteId() string {
 	if x != nil {
 		return x.QuoteId
+	}
+	return ""
+}
+
+func (x *PrintRequest) GetShippingCountry() string {
+	if x != nil {
+		return x.ShippingCountry
 	}
 	return ""
 }
@@ -2343,7 +2367,7 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\x05title\x18\x06 \x01(\tR\x05title\x12\x1a\n" +
 	"\bsubtitle\x18\a \x01(\tR\bsubtitle\x12 \n" +
 	"\vdescription\x18\b \x01(\tR\vdescription\x12A\n" +
-	"\rcover_preview\x18\t \x01(\v2\x1c.sourcebound.v1.CoverPreviewR\fcoverPreview\"\xba\x03\n" +
+	"\rcover_preview\x18\t \x01(\v2\x1c.sourcebound.v1.CoverPreviewR\fcoverPreview\"\xdf\x03\n" +
 	"\tOrderView\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bsnapshot\x18\x02 \x01(\tR\bsnapshot\x12\x1e\n" +
@@ -2363,21 +2387,23 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\rshipping_name\x18\r \x01(\tR\fshippingName\x12\x1d\n" +
 	"\n" +
 	"created_at\x18\x0e \x01(\tR\tcreatedAt\x126\n" +
-	"\tshipments\x18\x0f \x03(\v2\x18.sourcebound.v1.ShipmentR\tshipments\"r\n" +
+	"\tshipments\x18\x0f \x03(\v2\x18.sourcebound.v1.ShipmentR\tshipments\x12#\n" +
+	"\rlocal_payment\x18\x10 \x01(\tR\flocalPayment\"r\n" +
 	"\bShipment\x12\x18\n" +
 	"\acarrier\x18\x01 \x01(\tR\acarrier\x12'\n" +
 	"\x0ftracking_number\x18\x02 \x01(\tR\x0etrackingNumber\x12#\n" +
-	"\rtracking_urls\x18\x03 \x03(\tR\ftrackingUrls\"\xaa\x01\n" +
+	"\rtracking_urls\x18\x03 \x03(\tR\ftrackingUrls\"\xd9\x01\n" +
 	"\fPrintOptions\x125\n" +
 	"\aoptions\x18\x01 \x03(\v2\x1b.sourcebound.v1.PrintOptionR\aoptions\x12\x1a\n" +
 	"\bbindings\x18\x02 \x03(\tR\bbindings\x12\x12\n" +
 	"\x04size\x18\x03 \x01(\tR\x04size\x12\x14\n" +
 	"\x05paper\x18\x04 \x01(\tR\x05paper\x12\x1d\n" +
 	"\n" +
-	"max_copies\x18\x05 \x01(\x05R\tmaxCopies\"3\n" +
+	"max_copies\x18\x05 \x01(\x05R\tmaxCopies\x12-\n" +
+	"\x12shipping_countries\x18\x06 \x03(\tR\x11shippingCountries\"3\n" +
 	"\vPrintOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"\xda\x03\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\x85\x04\n" +
 	"\fPrintRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
 	"\tselection\x18\x02 \x01(\tR\tselection\x12\x16\n" +
@@ -2393,7 +2419,8 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\x0eshipping_state\x18\v \x01(\tR\rshippingState\x12!\n" +
 	"\fshipping_zip\x18\f \x01(\tR\vshippingZip\x12%\n" +
 	"\x0eshipping_level\x18\r \x01(\tR\rshippingLevel\x12\x19\n" +
-	"\bquote_id\x18\x0e \x01(\tR\aquoteId\"\xa0\x01\n" +
+	"\bquote_id\x18\x0e \x01(\tR\aquoteId\x12)\n" +
+	"\x10shipping_country\x18\x0f \x01(\tR\x0fshippingCountry\"\xa0\x01\n" +
 	"\tPriceLine\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\x05R\x06volume\x12\x16\n" +
 	"\x06copies\x18\x02 \x01(\x05R\x06copies\x12\x1d\n" +

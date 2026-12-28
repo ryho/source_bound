@@ -1267,6 +1267,58 @@ func (x *StripeEvent_Collected) GetShippingDetails() *StripeEvent_Shipping {
 	return nil
 }
 
+type StripeEvent_Presentment struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	PresentmentCurrency string                 `protobuf:"bytes,1,opt,name=presentment_currency,json=presentmentCurrency,proto3" json:"presentment_currency,omitempty"`
+	PresentmentAmount   int64                  `protobuf:"varint,2,opt,name=presentment_amount,json=presentmentAmount,proto3" json:"presentment_amount,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *StripeEvent_Presentment) Reset() {
+	*x = StripeEvent_Presentment{}
+	mi := &file_api_v1_service_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StripeEvent_Presentment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StripeEvent_Presentment) ProtoMessage() {}
+
+func (x *StripeEvent_Presentment) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_service_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StripeEvent_Presentment.ProtoReflect.Descriptor instead.
+func (*StripeEvent_Presentment) Descriptor() ([]byte, []int) {
+	return file_api_v1_service_proto_rawDescGZIP(), []int{12, 6}
+}
+
+func (x *StripeEvent_Presentment) GetPresentmentCurrency() string {
+	if x != nil {
+		return x.PresentmentCurrency
+	}
+	return ""
+}
+
+func (x *StripeEvent_Presentment) GetPresentmentAmount() int64 {
+	if x != nil {
+		return x.PresentmentAmount
+	}
+	return 0
+}
+
 type StripeEvent_Session struct {
 	state                protoimpl.MessageState    `protogen:"open.v1"`
 	Id                   string                    `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1280,13 +1332,14 @@ type StripeEvent_Session struct {
 	CollectedInformation *StripeEvent_Collected    `protobuf:"bytes,9,opt,name=collected_information,json=collectedInformation,proto3" json:"collected_information,omitempty"`
 	CustomerDetails      *StripeEvent_Customer     `protobuf:"bytes,10,opt,name=customer_details,json=customerDetails,proto3" json:"customer_details,omitempty"`
 	TotalDetails         *StripeEvent_Totals       `protobuf:"bytes,11,opt,name=total_details,json=totalDetails,proto3" json:"total_details,omitempty"`
+	PresentmentDetails   *StripeEvent_Presentment  `protobuf:"bytes,12,opt,name=presentment_details,json=presentmentDetails,proto3" json:"presentment_details,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *StripeEvent_Session) Reset() {
 	*x = StripeEvent_Session{}
-	mi := &file_api_v1_service_proto_msgTypes[21]
+	mi := &file_api_v1_service_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1298,7 +1351,7 @@ func (x *StripeEvent_Session) String() string {
 func (*StripeEvent_Session) ProtoMessage() {}
 
 func (x *StripeEvent_Session) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_service_proto_msgTypes[21]
+	mi := &file_api_v1_service_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1311,7 +1364,7 @@ func (x *StripeEvent_Session) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StripeEvent_Session.ProtoReflect.Descriptor instead.
 func (*StripeEvent_Session) Descriptor() ([]byte, []int) {
-	return file_api_v1_service_proto_rawDescGZIP(), []int{12, 6}
+	return file_api_v1_service_proto_rawDescGZIP(), []int{12, 7}
 }
 
 func (x *StripeEvent_Session) GetId() string {
@@ -1391,6 +1444,13 @@ func (x *StripeEvent_Session) GetTotalDetails() *StripeEvent_Totals {
 	return nil
 }
 
+func (x *StripeEvent_Session) GetPresentmentDetails() *StripeEvent_Presentment {
+	if x != nil {
+		return x.PresentmentDetails
+	}
+	return nil
+}
+
 type StripeEvent_Data struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Object        *StripeEvent_Session   `protobuf:"bytes,1,opt,name=object,proto3" json:"object,omitempty"`
@@ -1400,7 +1460,7 @@ type StripeEvent_Data struct {
 
 func (x *StripeEvent_Data) Reset() {
 	*x = StripeEvent_Data{}
-	mi := &file_api_v1_service_proto_msgTypes[22]
+	mi := &file_api_v1_service_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1412,7 +1472,7 @@ func (x *StripeEvent_Data) String() string {
 func (*StripeEvent_Data) ProtoMessage() {}
 
 func (x *StripeEvent_Data) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_service_proto_msgTypes[22]
+	mi := &file_api_v1_service_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1425,7 +1485,7 @@ func (x *StripeEvent_Data) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StripeEvent_Data.ProtoReflect.Descriptor instead.
 func (*StripeEvent_Data) Descriptor() ([]byte, []int) {
-	return file_api_v1_service_proto_rawDescGZIP(), []int{12, 7}
+	return file_api_v1_service_proto_rawDescGZIP(), []int{12, 8}
 }
 
 func (x *StripeEvent_Data) GetObject() *StripeEvent_Session {
@@ -1513,8 +1573,7 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"externalId\x12<\n" +
 	"\x06status\x18\x03 \x01(\v2$.sourcebound.v1.LuluEvent.Job.StatusR\x06status\x1a\x1c\n" +
 	"\x06Status\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\xeb\n" +
-	"\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\xb6\f\n" +
 	"\vStripeEvent\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x1a\n" +
 	"\blivemode\x18\x02 \x01(\bR\blivemode\x124\n" +
@@ -1541,7 +1600,10 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\fShippingCost\x12#\n" +
 	"\rshipping_rate\x18\x01 \x01(\tR\fshippingRate\x1a\\\n" +
 	"\tCollected\x12O\n" +
-	"\x10shipping_details\x18\x01 \x01(\v2$.sourcebound.v1.StripeEvent.ShippingR\x0fshippingDetails\x1a\xee\x04\n" +
+	"\x10shipping_details\x18\x01 \x01(\v2$.sourcebound.v1.StripeEvent.ShippingR\x0fshippingDetails\x1ao\n" +
+	"\vPresentment\x121\n" +
+	"\x14presentment_currency\x18\x01 \x01(\tR\x13presentmentCurrency\x12-\n" +
+	"\x12presentment_amount\x18\x02 \x01(\x03R\x11presentmentAmount\x1a\xc8\x05\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\x13client_reference_id\x18\x02 \x01(\tR\x11clientReferenceId\x12%\n" +
@@ -1554,7 +1616,8 @@ const file_api_v1_service_proto_rawDesc = "" +
 	"\x15collected_information\x18\t \x01(\v2%.sourcebound.v1.StripeEvent.CollectedR\x14collectedInformation\x12O\n" +
 	"\x10customer_details\x18\n" +
 	" \x01(\v2$.sourcebound.v1.StripeEvent.CustomerR\x0fcustomerDetails\x12G\n" +
-	"\rtotal_details\x18\v \x01(\v2\".sourcebound.v1.StripeEvent.TotalsR\ftotalDetails\x1aC\n" +
+	"\rtotal_details\x18\v \x01(\v2\".sourcebound.v1.StripeEvent.TotalsR\ftotalDetails\x12X\n" +
+	"\x13presentment_details\x18\f \x01(\v2'.sourcebound.v1.StripeEvent.PresentmentR\x12presentmentDetails\x1aC\n" +
 	"\x04Data\x12;\n" +
 	"\x06object\x18\x01 \x01(\v2#.sourcebound.v1.StripeEvent.SessionR\x06object2\xd1\x19\n" +
 	"\vSourceBound\x12f\n" +
@@ -1606,7 +1669,7 @@ func file_api_v1_service_proto_rawDescGZIP() []byte {
 	return file_api_v1_service_proto_rawDescData
 }
 
-var file_api_v1_service_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_api_v1_service_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_api_v1_service_proto_goTypes = []any{
 	(*RecoverBookRequest)(nil),         // 0: sourcebound.v1.RecoverBookRequest
 	(*PrintFileRequest)(nil),           // 1: sourcebound.v1.PrintFileRequest
@@ -1629,31 +1692,32 @@ var file_api_v1_service_proto_goTypes = []any{
 	(*StripeEvent_Totals)(nil),         // 18: sourcebound.v1.StripeEvent.Totals
 	(*StripeEvent_ShippingCost)(nil),   // 19: sourcebound.v1.StripeEvent.ShippingCost
 	(*StripeEvent_Collected)(nil),      // 20: sourcebound.v1.StripeEvent.Collected
-	(*StripeEvent_Session)(nil),        // 21: sourcebound.v1.StripeEvent.Session
-	(*StripeEvent_Data)(nil),           // 22: sourcebound.v1.StripeEvent.Data
-	(*descriptorpb.MethodOptions)(nil), // 23: google.protobuf.MethodOptions
-	(*emptypb.Empty)(nil),              // 24: google.protobuf.Empty
-	(*ContactRequest)(nil),             // 25: sourcebound.v1.ContactRequest
-	(*SourceRequest)(nil),              // 26: sourcebound.v1.SourceRequest
-	(*HistoryRequest)(nil),             // 27: sourcebound.v1.HistoryRequest
-	(*ListFeaturedRequest)(nil),        // 28: sourcebound.v1.ListFeaturedRequest
-	(*SubmitRepository)(nil),           // 29: sourcebound.v1.SubmitRepository
-	(*IdRequest)(nil),                  // 30: sourcebound.v1.IdRequest
-	(*PrintRequest)(nil),               // 31: sourcebound.v1.PrintRequest
-	(*RepositoryLookup)(nil),           // 32: sourcebound.v1.RepositoryLookup
-	(*RepositoryAbout)(nil),            // 33: sourcebound.v1.RepositoryAbout
-	(*RepositoryHistory)(nil),          // 34: sourcebound.v1.RepositoryHistory
-	(*FeaturedBooks)(nil),              // 35: sourcebound.v1.FeaturedBooks
-	(*RepositoryJob)(nil),              // 36: sourcebound.v1.RepositoryJob
-	(*SnapshotView)(nil),               // 37: sourcebound.v1.SnapshotView
-	(*OrderView)(nil),                  // 38: sourcebound.v1.OrderView
-	(*PrintOptions)(nil),               // 39: sourcebound.v1.PrintOptions
-	(*CheckoutQuote)(nil),              // 40: sourcebound.v1.CheckoutQuote
-	(*BookEstimate)(nil),               // 41: sourcebound.v1.BookEstimate
+	(*StripeEvent_Presentment)(nil),    // 21: sourcebound.v1.StripeEvent.Presentment
+	(*StripeEvent_Session)(nil),        // 22: sourcebound.v1.StripeEvent.Session
+	(*StripeEvent_Data)(nil),           // 23: sourcebound.v1.StripeEvent.Data
+	(*descriptorpb.MethodOptions)(nil), // 24: google.protobuf.MethodOptions
+	(*emptypb.Empty)(nil),              // 25: google.protobuf.Empty
+	(*ContactRequest)(nil),             // 26: sourcebound.v1.ContactRequest
+	(*SourceRequest)(nil),              // 27: sourcebound.v1.SourceRequest
+	(*HistoryRequest)(nil),             // 28: sourcebound.v1.HistoryRequest
+	(*ListFeaturedRequest)(nil),        // 29: sourcebound.v1.ListFeaturedRequest
+	(*SubmitRepository)(nil),           // 30: sourcebound.v1.SubmitRepository
+	(*IdRequest)(nil),                  // 31: sourcebound.v1.IdRequest
+	(*PrintRequest)(nil),               // 32: sourcebound.v1.PrintRequest
+	(*RepositoryLookup)(nil),           // 33: sourcebound.v1.RepositoryLookup
+	(*RepositoryAbout)(nil),            // 34: sourcebound.v1.RepositoryAbout
+	(*RepositoryHistory)(nil),          // 35: sourcebound.v1.RepositoryHistory
+	(*FeaturedBooks)(nil),              // 36: sourcebound.v1.FeaturedBooks
+	(*RepositoryJob)(nil),              // 37: sourcebound.v1.RepositoryJob
+	(*SnapshotView)(nil),               // 38: sourcebound.v1.SnapshotView
+	(*OrderView)(nil),                  // 39: sourcebound.v1.OrderView
+	(*PrintOptions)(nil),               // 40: sourcebound.v1.PrintOptions
+	(*CheckoutQuote)(nil),              // 41: sourcebound.v1.CheckoutQuote
+	(*BookEstimate)(nil),               // 42: sourcebound.v1.BookEstimate
 }
 var file_api_v1_service_proto_depIdxs = []int32{
 	13, // 0: sourcebound.v1.LuluEvent.data:type_name -> sourcebound.v1.LuluEvent.Job
-	22, // 1: sourcebound.v1.StripeEvent.data:type_name -> sourcebound.v1.StripeEvent.Data
+	23, // 1: sourcebound.v1.StripeEvent.data:type_name -> sourcebound.v1.StripeEvent.Data
 	14, // 2: sourcebound.v1.LuluEvent.Job.status:type_name -> sourcebound.v1.LuluEvent.Job.Status
 	15, // 3: sourcebound.v1.StripeEvent.Shipping.address:type_name -> sourcebound.v1.StripeEvent.Address
 	16, // 4: sourcebound.v1.StripeEvent.Collected.shipping_details:type_name -> sourcebound.v1.StripeEvent.Shipping
@@ -1662,75 +1726,76 @@ var file_api_v1_service_proto_depIdxs = []int32{
 	20, // 7: sourcebound.v1.StripeEvent.Session.collected_information:type_name -> sourcebound.v1.StripeEvent.Collected
 	17, // 8: sourcebound.v1.StripeEvent.Session.customer_details:type_name -> sourcebound.v1.StripeEvent.Customer
 	18, // 9: sourcebound.v1.StripeEvent.Session.total_details:type_name -> sourcebound.v1.StripeEvent.Totals
-	21, // 10: sourcebound.v1.StripeEvent.Data.object:type_name -> sourcebound.v1.StripeEvent.Session
-	23, // 11: sourcebound.v1.http:extendee -> google.protobuf.MethodOptions
-	0,  // 12: sourcebound.v1.SourceBound.RecoverBook:input_type -> sourcebound.v1.RecoverBookRequest
-	24, // 13: sourcebound.v1.SourceBound.Health:input_type -> google.protobuf.Empty
-	25, // 14: sourcebound.v1.SourceBound.Contact:input_type -> sourcebound.v1.ContactRequest
-	26, // 15: sourcebound.v1.SourceBound.LookupRepository:input_type -> sourcebound.v1.SourceRequest
-	26, // 16: sourcebound.v1.SourceBound.GetRepositoryAbout:input_type -> sourcebound.v1.SourceRequest
-	27, // 17: sourcebound.v1.SourceBound.ListPrints:input_type -> sourcebound.v1.HistoryRequest
-	28, // 18: sourcebound.v1.SourceBound.ListFeatured:input_type -> sourcebound.v1.ListFeaturedRequest
-	29, // 19: sourcebound.v1.SourceBound.CreateSnapshot:input_type -> sourcebound.v1.SubmitRepository
-	30, // 20: sourcebound.v1.SourceBound.GetSnapshot:input_type -> sourcebound.v1.IdRequest
-	30, // 21: sourcebound.v1.SourceBound.GetSnapshotView:input_type -> sourcebound.v1.IdRequest
-	30, // 22: sourcebound.v1.SourceBound.GetOrder:input_type -> sourcebound.v1.IdRequest
-	1,  // 23: sourcebound.v1.SourceBound.DownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
-	24, // 24: sourcebound.v1.SourceBound.AdminHome:input_type -> google.protobuf.Empty
-	24, // 25: sourcebound.v1.SourceBound.AdminFeatured:input_type -> google.protobuf.Empty
-	6,  // 26: sourcebound.v1.SourceBound.UpdateFeatured:input_type -> sourcebound.v1.FeaturedRequest
-	24, // 27: sourcebound.v1.SourceBound.ListLicenses:input_type -> google.protobuf.Empty
-	30, // 28: sourcebound.v1.SourceBound.ReviewLicense:input_type -> sourcebound.v1.IdRequest
-	7,  // 29: sourcebound.v1.SourceBound.ApproveLicense:input_type -> sourcebound.v1.ApprovalRequest
-	9,  // 30: sourcebound.v1.SourceBound.DeleteSnapshot:input_type -> sourcebound.v1.DeleteRequest
-	8,  // 31: sourcebound.v1.SourceBound.SetPricing:input_type -> sourcebound.v1.PricingRequest
-	10, // 32: sourcebound.v1.SourceBound.RebuildSnapshot:input_type -> sourcebound.v1.RebuildRequest
-	1,  // 33: sourcebound.v1.SourceBound.AdminDownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
-	5,  // 34: sourcebound.v1.SourceBound.SubscribeLulu:input_type -> sourcebound.v1.ReviewRequest
-	24, // 35: sourcebound.v1.SourceBound.ListOrders:input_type -> google.protobuf.Empty
-	5,  // 36: sourcebound.v1.SourceBound.ReconcileOrder:input_type -> sourcebound.v1.ReviewRequest
-	24, // 37: sourcebound.v1.SourceBound.GetPrintOptions:input_type -> google.protobuf.Empty
-	31, // 38: sourcebound.v1.SourceBound.QuoteCheckout:input_type -> sourcebound.v1.PrintRequest
-	31, // 39: sourcebound.v1.SourceBound.EstimateBooks:input_type -> sourcebound.v1.PrintRequest
-	31, // 40: sourcebound.v1.SourceBound.StartCheckout:input_type -> sourcebound.v1.PrintRequest
-	12, // 41: sourcebound.v1.SourceBound.StripeWebhook:input_type -> sourcebound.v1.StripeEvent
-	11, // 42: sourcebound.v1.SourceBound.LuluWebhook:input_type -> sourcebound.v1.LuluEvent
-	4,  // 43: sourcebound.v1.SourceBound.RecoverBook:output_type -> sourcebound.v1.Download
-	24, // 44: sourcebound.v1.SourceBound.Health:output_type -> google.protobuf.Empty
-	24, // 45: sourcebound.v1.SourceBound.Contact:output_type -> google.protobuf.Empty
-	32, // 46: sourcebound.v1.SourceBound.LookupRepository:output_type -> sourcebound.v1.RepositoryLookup
-	33, // 47: sourcebound.v1.SourceBound.GetRepositoryAbout:output_type -> sourcebound.v1.RepositoryAbout
-	34, // 48: sourcebound.v1.SourceBound.ListPrints:output_type -> sourcebound.v1.RepositoryHistory
-	35, // 49: sourcebound.v1.SourceBound.ListFeatured:output_type -> sourcebound.v1.FeaturedBooks
-	36, // 50: sourcebound.v1.SourceBound.CreateSnapshot:output_type -> sourcebound.v1.RepositoryJob
-	36, // 51: sourcebound.v1.SourceBound.GetSnapshot:output_type -> sourcebound.v1.RepositoryJob
-	37, // 52: sourcebound.v1.SourceBound.GetSnapshotView:output_type -> sourcebound.v1.SnapshotView
-	38, // 53: sourcebound.v1.SourceBound.GetOrder:output_type -> sourcebound.v1.OrderView
-	4,  // 54: sourcebound.v1.SourceBound.DownloadPrintFile:output_type -> sourcebound.v1.Download
-	3,  // 55: sourcebound.v1.SourceBound.AdminHome:output_type -> sourcebound.v1.HtmlPage
-	3,  // 56: sourcebound.v1.SourceBound.AdminFeatured:output_type -> sourcebound.v1.HtmlPage
-	2,  // 57: sourcebound.v1.SourceBound.UpdateFeatured:output_type -> sourcebound.v1.Redirect
-	3,  // 58: sourcebound.v1.SourceBound.ListLicenses:output_type -> sourcebound.v1.HtmlPage
-	3,  // 59: sourcebound.v1.SourceBound.ReviewLicense:output_type -> sourcebound.v1.HtmlPage
-	2,  // 60: sourcebound.v1.SourceBound.ApproveLicense:output_type -> sourcebound.v1.Redirect
-	2,  // 61: sourcebound.v1.SourceBound.DeleteSnapshot:output_type -> sourcebound.v1.Redirect
-	2,  // 62: sourcebound.v1.SourceBound.SetPricing:output_type -> sourcebound.v1.Redirect
-	2,  // 63: sourcebound.v1.SourceBound.RebuildSnapshot:output_type -> sourcebound.v1.Redirect
-	4,  // 64: sourcebound.v1.SourceBound.AdminDownloadPrintFile:output_type -> sourcebound.v1.Download
-	2,  // 65: sourcebound.v1.SourceBound.SubscribeLulu:output_type -> sourcebound.v1.Redirect
-	3,  // 66: sourcebound.v1.SourceBound.ListOrders:output_type -> sourcebound.v1.HtmlPage
-	2,  // 67: sourcebound.v1.SourceBound.ReconcileOrder:output_type -> sourcebound.v1.Redirect
-	39, // 68: sourcebound.v1.SourceBound.GetPrintOptions:output_type -> sourcebound.v1.PrintOptions
-	40, // 69: sourcebound.v1.SourceBound.QuoteCheckout:output_type -> sourcebound.v1.CheckoutQuote
-	41, // 70: sourcebound.v1.SourceBound.EstimateBooks:output_type -> sourcebound.v1.BookEstimate
-	2,  // 71: sourcebound.v1.SourceBound.StartCheckout:output_type -> sourcebound.v1.Redirect
-	24, // 72: sourcebound.v1.SourceBound.StripeWebhook:output_type -> google.protobuf.Empty
-	24, // 73: sourcebound.v1.SourceBound.LuluWebhook:output_type -> google.protobuf.Empty
-	43, // [43:74] is the sub-list for method output_type
-	12, // [12:43] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	11, // [11:12] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	21, // 10: sourcebound.v1.StripeEvent.Session.presentment_details:type_name -> sourcebound.v1.StripeEvent.Presentment
+	22, // 11: sourcebound.v1.StripeEvent.Data.object:type_name -> sourcebound.v1.StripeEvent.Session
+	24, // 12: sourcebound.v1.http:extendee -> google.protobuf.MethodOptions
+	0,  // 13: sourcebound.v1.SourceBound.RecoverBook:input_type -> sourcebound.v1.RecoverBookRequest
+	25, // 14: sourcebound.v1.SourceBound.Health:input_type -> google.protobuf.Empty
+	26, // 15: sourcebound.v1.SourceBound.Contact:input_type -> sourcebound.v1.ContactRequest
+	27, // 16: sourcebound.v1.SourceBound.LookupRepository:input_type -> sourcebound.v1.SourceRequest
+	27, // 17: sourcebound.v1.SourceBound.GetRepositoryAbout:input_type -> sourcebound.v1.SourceRequest
+	28, // 18: sourcebound.v1.SourceBound.ListPrints:input_type -> sourcebound.v1.HistoryRequest
+	29, // 19: sourcebound.v1.SourceBound.ListFeatured:input_type -> sourcebound.v1.ListFeaturedRequest
+	30, // 20: sourcebound.v1.SourceBound.CreateSnapshot:input_type -> sourcebound.v1.SubmitRepository
+	31, // 21: sourcebound.v1.SourceBound.GetSnapshot:input_type -> sourcebound.v1.IdRequest
+	31, // 22: sourcebound.v1.SourceBound.GetSnapshotView:input_type -> sourcebound.v1.IdRequest
+	31, // 23: sourcebound.v1.SourceBound.GetOrder:input_type -> sourcebound.v1.IdRequest
+	1,  // 24: sourcebound.v1.SourceBound.DownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
+	25, // 25: sourcebound.v1.SourceBound.AdminHome:input_type -> google.protobuf.Empty
+	25, // 26: sourcebound.v1.SourceBound.AdminFeatured:input_type -> google.protobuf.Empty
+	6,  // 27: sourcebound.v1.SourceBound.UpdateFeatured:input_type -> sourcebound.v1.FeaturedRequest
+	25, // 28: sourcebound.v1.SourceBound.ListLicenses:input_type -> google.protobuf.Empty
+	31, // 29: sourcebound.v1.SourceBound.ReviewLicense:input_type -> sourcebound.v1.IdRequest
+	7,  // 30: sourcebound.v1.SourceBound.ApproveLicense:input_type -> sourcebound.v1.ApprovalRequest
+	9,  // 31: sourcebound.v1.SourceBound.DeleteSnapshot:input_type -> sourcebound.v1.DeleteRequest
+	8,  // 32: sourcebound.v1.SourceBound.SetPricing:input_type -> sourcebound.v1.PricingRequest
+	10, // 33: sourcebound.v1.SourceBound.RebuildSnapshot:input_type -> sourcebound.v1.RebuildRequest
+	1,  // 34: sourcebound.v1.SourceBound.AdminDownloadPrintFile:input_type -> sourcebound.v1.PrintFileRequest
+	5,  // 35: sourcebound.v1.SourceBound.SubscribeLulu:input_type -> sourcebound.v1.ReviewRequest
+	25, // 36: sourcebound.v1.SourceBound.ListOrders:input_type -> google.protobuf.Empty
+	5,  // 37: sourcebound.v1.SourceBound.ReconcileOrder:input_type -> sourcebound.v1.ReviewRequest
+	25, // 38: sourcebound.v1.SourceBound.GetPrintOptions:input_type -> google.protobuf.Empty
+	32, // 39: sourcebound.v1.SourceBound.QuoteCheckout:input_type -> sourcebound.v1.PrintRequest
+	32, // 40: sourcebound.v1.SourceBound.EstimateBooks:input_type -> sourcebound.v1.PrintRequest
+	32, // 41: sourcebound.v1.SourceBound.StartCheckout:input_type -> sourcebound.v1.PrintRequest
+	12, // 42: sourcebound.v1.SourceBound.StripeWebhook:input_type -> sourcebound.v1.StripeEvent
+	11, // 43: sourcebound.v1.SourceBound.LuluWebhook:input_type -> sourcebound.v1.LuluEvent
+	4,  // 44: sourcebound.v1.SourceBound.RecoverBook:output_type -> sourcebound.v1.Download
+	25, // 45: sourcebound.v1.SourceBound.Health:output_type -> google.protobuf.Empty
+	25, // 46: sourcebound.v1.SourceBound.Contact:output_type -> google.protobuf.Empty
+	33, // 47: sourcebound.v1.SourceBound.LookupRepository:output_type -> sourcebound.v1.RepositoryLookup
+	34, // 48: sourcebound.v1.SourceBound.GetRepositoryAbout:output_type -> sourcebound.v1.RepositoryAbout
+	35, // 49: sourcebound.v1.SourceBound.ListPrints:output_type -> sourcebound.v1.RepositoryHistory
+	36, // 50: sourcebound.v1.SourceBound.ListFeatured:output_type -> sourcebound.v1.FeaturedBooks
+	37, // 51: sourcebound.v1.SourceBound.CreateSnapshot:output_type -> sourcebound.v1.RepositoryJob
+	37, // 52: sourcebound.v1.SourceBound.GetSnapshot:output_type -> sourcebound.v1.RepositoryJob
+	38, // 53: sourcebound.v1.SourceBound.GetSnapshotView:output_type -> sourcebound.v1.SnapshotView
+	39, // 54: sourcebound.v1.SourceBound.GetOrder:output_type -> sourcebound.v1.OrderView
+	4,  // 55: sourcebound.v1.SourceBound.DownloadPrintFile:output_type -> sourcebound.v1.Download
+	3,  // 56: sourcebound.v1.SourceBound.AdminHome:output_type -> sourcebound.v1.HtmlPage
+	3,  // 57: sourcebound.v1.SourceBound.AdminFeatured:output_type -> sourcebound.v1.HtmlPage
+	2,  // 58: sourcebound.v1.SourceBound.UpdateFeatured:output_type -> sourcebound.v1.Redirect
+	3,  // 59: sourcebound.v1.SourceBound.ListLicenses:output_type -> sourcebound.v1.HtmlPage
+	3,  // 60: sourcebound.v1.SourceBound.ReviewLicense:output_type -> sourcebound.v1.HtmlPage
+	2,  // 61: sourcebound.v1.SourceBound.ApproveLicense:output_type -> sourcebound.v1.Redirect
+	2,  // 62: sourcebound.v1.SourceBound.DeleteSnapshot:output_type -> sourcebound.v1.Redirect
+	2,  // 63: sourcebound.v1.SourceBound.SetPricing:output_type -> sourcebound.v1.Redirect
+	2,  // 64: sourcebound.v1.SourceBound.RebuildSnapshot:output_type -> sourcebound.v1.Redirect
+	4,  // 65: sourcebound.v1.SourceBound.AdminDownloadPrintFile:output_type -> sourcebound.v1.Download
+	2,  // 66: sourcebound.v1.SourceBound.SubscribeLulu:output_type -> sourcebound.v1.Redirect
+	3,  // 67: sourcebound.v1.SourceBound.ListOrders:output_type -> sourcebound.v1.HtmlPage
+	2,  // 68: sourcebound.v1.SourceBound.ReconcileOrder:output_type -> sourcebound.v1.Redirect
+	40, // 69: sourcebound.v1.SourceBound.GetPrintOptions:output_type -> sourcebound.v1.PrintOptions
+	41, // 70: sourcebound.v1.SourceBound.QuoteCheckout:output_type -> sourcebound.v1.CheckoutQuote
+	42, // 71: sourcebound.v1.SourceBound.EstimateBooks:output_type -> sourcebound.v1.BookEstimate
+	2,  // 72: sourcebound.v1.SourceBound.StartCheckout:output_type -> sourcebound.v1.Redirect
+	25, // 73: sourcebound.v1.SourceBound.StripeWebhook:output_type -> google.protobuf.Empty
+	25, // 74: sourcebound.v1.SourceBound.LuluWebhook:output_type -> google.protobuf.Empty
+	44, // [44:75] is the sub-list for method output_type
+	13, // [13:44] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	12, // [12:13] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_api_v1_service_proto_init() }
@@ -1749,7 +1814,7 @@ func file_api_v1_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_service_proto_rawDesc), len(file_api_v1_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 1,
 			NumServices:   1,
 		},

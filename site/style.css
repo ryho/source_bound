@@ -80,6 +80,14 @@ form label select{display:block;width:100%;margin-top:.35rem}
 .order-details .with-front-cover { grid-template-columns: 7.5rem minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 .order-receipt { border-left: 1px solid #d6d7c9; padding-left: 1.5rem; }
 .order-receipt dl { margin: 0; gap: .8rem; }
+.order-receipt .local-payment dt:first-child,
+.order-receipt .local-payment dd:first-of-type {
+ color: #285442;
+ font-size: 1.15rem;
+ font-weight: 700;
+ padding-bottom: .8rem;
+ border-bottom: 1px solid #d6d7c9;
+}
 .order-receipt dt, .order-receipt dd { font-weight: 400; border: 0; padding: 0; }
 .order-receipt dt:last-of-type, .order-receipt dd:last-of-type { font-size: 1.1rem; }
 .order-help { display: flex; gap: .75rem 1rem; flex-wrap: wrap; align-items: center; justify-content: space-between; border-top: 1px solid #d6d7c9; padding-block: 1.25rem; font-size: .94rem; }

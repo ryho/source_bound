@@ -114,7 +114,7 @@ type LuluPrintJob struct {
 
 func (c *LuluConfig) Submit(ctx context.Context, orderID string, items []LuluLineItem, address printingpkg.LuluAddress, levels ...string) (int64, error) {
 	if len(items) == 0 || !address.Complete() {
-		return 0, errors.New("missing snapshot PDF or required US shipping/contact fields")
+		return 0, errors.New("missing snapshot PDF or required shipping/contact fields")
 	}
 
 	token, err := c.AccessToken(ctx)

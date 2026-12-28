@@ -103,3 +103,20 @@ func TestOrderEmails(t *testing.T) {
 		t.Fatal("shipment not finalized")
 	}
 }
+
+func TestConfirmationUsesLocalPayment(t *testing.T) {
+	jobs := Service{PublicURL: "https://usesourcebound.com"}
+	for _, tc := range []struct {
+		currency string
+		amount   int64
+		want     string
+	}{
+		{"gbp", 2204, "GBP 22.04"}, {"jpy", 3200, "JPY 3200"}, {"usd", 2711, "$27.11"}, {"", 0, "$27.11"},
+	} {
+		order := storepkg.StoredRecord{Paid: 1, Total: 2711, Presentment: storepkg.Presentment{Currency: tc.currency, Amount: tc.amount}}
+		plain, html, err := jobs.orderMessage(order).render()
+		if err != nil || !strings.Contains(plain, tc.want) || !strings.Contains(html, tc.want) {
+			t.Fatalf("expected %s in both confirmation formats", tc.want)
+		}
+	}
+}

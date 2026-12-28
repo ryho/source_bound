@@ -21,10 +21,10 @@ const fulfillmentTimeout = 25 * time.Second
 const fulfillmentLease = 90 * time.Second
 
 func (jobs *Service) RecordPayment(ctx context.Context, id, session string, subtotal, shipping, tax, total int64, address printingpkg.LuluAddress) error {
-	return jobs.RecordPaymentWithRate(ctx, id, session, subtotal, shipping, tax, total, address, "")
+	return jobs.RecordPaymentWithRate(ctx, id, session, subtotal, shipping, tax, total, address, "", storepkg.Presentment{})
 }
 
-func (jobs *Service) RecordPaymentWithRate(ctx context.Context, id, session string, subtotal, shipping, tax, total int64, address printingpkg.LuluAddress, rate string) error {
+func (jobs *Service) RecordPaymentWithRate(ctx context.Context, id, session string, subtotal, shipping, tax, total int64, address printingpkg.LuluAddress, rate string, presentment storepkg.Presentment) error {
 	err := jobs.Store.Update(ctx, "order", id, func(r *storepkg.StoredRecord) error {
 		if r.Paid > 0 || r.Amount != subtotal || (r.Session != "" && r.Session != session) {
 			return storepkg.ErrConflict
@@ -50,6 +50,7 @@ func (jobs *Service) RecordPaymentWithRate(ctx context.Context, id, session stri
 		r.Session = session
 		r.Tax = tax
 		r.Total = total
+		r.Presentment = presentment
 		if r.LuluStatus == "awaiting_payment" {
 			if !validShipping || !address.Complete() || (r.Destination != "" && r.Destination != address.DestinationKey()) {
 				reason := "Shipping contact information is incomplete."

@@ -137,7 +137,10 @@ and quote accept `selection=first`, `selection=all`, or `selection=selected`
 with repeated one-based `volume` fields. Include `copies` (1–10) and
 `print_option` from the catalog. The quote also takes `shipping_name`,
 `shipping_phone`, `shipping_line1`, optional `shipping_line2`, `shipping_city`,
-`shipping_state`, `shipping_zip` and optional `shipping_level`. Shipping is US only.
+`shipping_country` (ISO alpha-2, defaults to US), `shipping_state`, `shipping_zip`
+and optional `shipping_level`. The print options response lists shipping countries.
+State and postal code requirements vary by destination. All prices are in USD.
+Lulu must return a service for the selected address and print options.
 A hardcover quote may prepare a cover using the supplier's exact dimensions.
 
 Quote and estimate amounts are in cents. Protobuf JSON encodes these 64-bit amounts and `expiresAt` (Unix seconds) as decimal strings. The JSON response uses `quoteId`, while the

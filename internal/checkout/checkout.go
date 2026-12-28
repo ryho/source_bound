@@ -133,13 +133,20 @@ type stripeCheckoutSession struct {
 
 func (c *CheckoutConfig) CreateSession(ctx context.Context, job snapshotpkg.Job, orderID, viewToken string, volumes []int, quote printingpkg.PrintQuote) (stripeCheckoutSession, error) {
 	page := c.Origin + "/checkout.html?id=" + job.Id
+	country := quote.Address.Country
+	if country == "" {
+		country = "US"
+	}
+	if !printingpkg.SupportsShippingCountry(country) {
+		return stripeCheckoutSession{}, errors.New("Unsupported shipping country")
+	}
 	values := url.Values{
 		"mode":                {"payment"},
 		"client_reference_id": {orderID},
 		"success_url":         {c.Origin + "/order.html?id=" + url.QueryEscape(orderID) + "#token=" + url.QueryEscape(viewToken)},
 		"cancel_url":          {page},
-		"shipping_address_collection[allowed_countries][0]": {"US"},
-		"adaptive_pricing[enabled]":                         {"false"},
+		"shipping_address_collection[allowed_countries][0]": {country},
+		"adaptive_pricing[enabled]":                         {"true"},
 	}
 	if c.Lulu != nil {
 		values.Set("phone_number_collection[enabled]", "true")

@@ -147,6 +147,7 @@ message OrderView {
   string shipping_name = 13;
   string created_at = 14;
   repeated Shipment shipments = 15;
+  string local_payment = 16;
 }
 
 message Shipment {
@@ -161,6 +162,7 @@ message PrintOptions {
   string size = 3;
   string paper = 4;
   int32 max_copies = 5;
+  repeated string shipping_countries = 6;
 }
 
 message PrintOption {
@@ -184,6 +186,7 @@ message PrintRequest {
   string shipping_zip = 12;
   string shipping_level = 13;
   string quote_id = 14;
+  string shipping_country = 15;
 }
 
 message PriceLine {

@@ -19,7 +19,7 @@ import (
 )
 
 func (jobs *application) printOptionsHTTP(w http.ResponseWriter, r *http.Request) {
-	result := &apiv1.PrintOptions{Bindings: []string{"Paperback", "Hardcover"}, Size: "8.5 × 11 inches", Paper: "60# white", MaxCopies: 10}
+	result := &apiv1.PrintOptions{Bindings: []string{"Paperback", "Hardcover"}, Size: "8.5 × 11 inches", Paper: "60# white", MaxCopies: 10, ShippingCountries: printingpkg.ShippingCountries()}
 	for _, opt := range printingpkg.PrintOptions {
 		result.Options = append(result.Options, &apiv1.PrintOption{Id: opt.ID, Label: opt.Label})
 	}

@@ -21,15 +21,42 @@ async function checkoutPage() {
  <label>Cover finish <select name="finish"><option value="matte">Matte</option><option value="gloss">Gloss</option></select></label>
 </div>
  <p>Every cover is printed in color. Hardcover books have the artwork printed directly on the cover, without a dust jacket.</p><div class="book-estimate" aria-live="polite"></div></fieldset>
- <fieldset id="delivery-address"><legend>3. Delivery address</legend><p>U.S. delivery. When these fields are complete, Source Bound uses your delivery details to request shipping and tax estimates. Lulu prints and ships the books. Payment takes place on Stripe.</p><div class="checkout-fields shipping-fields"></div>
+ <fieldset id="delivery-address"><legend>3. Delivery address</legend><p>Lulu prints and ships your books. Prices are in USD. International orders may incur import duties or delivery fees.</p><div class="checkout-fields shipping-fields"></div>
  <label>Delivery service <select name="shipping_level" disabled><option value="">Enter your address to see services</option></select></label></fieldset>
  <button type="submit" hidden>Retry quote</button><p role="status" class="quote-status"></p>`;
  const choices=form.querySelector('.volume-choices');
  const volumes=view.printPageCounts?.length?view.printPageCounts.map((pages,i)=>({number:i+1,pages})):job.volumes||[];
  for(const volume of volumes){const card=el('label',undefined,choices);card.className='volume-choice';const input=el('input',undefined,card);input.type='checkbox';input.name='volume';input.value=volume.number;input.checked=params.get('selection')==='all'||volume.number===1;el('span',`Volume ${volume.number} · ${volume.pages} pages`,card)}
- for(const [name,label,autocomplete,type,maxLength] of [['name','Full name','name','text',100],['phone','Phone number','tel','tel',25],['line1','Street address','address-line1','text',150],['line2','Apartment or unit (optional)','address-line2','text',150],['city','City','address-level2','text',100],['state','State abbreviation','address-level1','text',2],['zip','ZIP code','postal-code','text',10]]){
-  const field=el('label',label,form.querySelector('.shipping-fields')),input=el('input',undefined,field);Object.assign(input,{name:'shipping_'+name,type,autocomplete,maxLength,required:name!=='line2'});if(name==='state')input.pattern='[A-Za-z]{2}';if(name==='zip'){input.pattern='[0-9]{5}(-[0-9]{4})?';input.inputMode='numeric'}
+ const fields=form.querySelector('.shipping-fields');
+ const country=el('select',undefined,el('label','Country or territory',fields));
+ Object.assign(country,{name:'shipping_country',autocomplete:'country',required:true});
+ const regions=new Intl.DisplayNames([document.documentElement.lang||'en'],{type:'region'});
+ const countries=(catalog.shippingCountries||['US']).map(code=>[code,regions.of(code)]);
+ countries.sort((a,b)=>a[1].localeCompare(b[1]));
+ for(const [code,name] of countries) country.add(new Option(name,code));
+ country.value='US';
+ for(const [name,label,autocomplete,type,maxLength] of [['name','Full name','name','text',100],['phone','Phone number with country code','tel','tel',25],['line1','Street address','address-line1','text',150],['line2','Apartment or unit (optional)','address-line2','text',150],['city','City','address-level2','text',100],['state','State abbreviation','address-level1','text',100],['zip','ZIP code','postal-code','text',24]]){
+  const field=el('label',label,form.querySelector('.shipping-fields')),input=el('input',undefined,field);Object.assign(input,{name:'shipping_'+name,type,autocomplete,maxLength,required:name!=='line2'});
  }
+ function updateAddressFields(){
+  const code=country.value, us=code==='US';
+  const state=form.elements.shipping_state, zip=form.elements.shipping_zip;
+  state.required=['US','CA','AU','BR','IN','MX','CN','JP'].includes(code);
+  zip.required=state.required||code==='GB';
+  state.parentElement.firstChild.textContent=us?'State abbreviation':'State, province or region'+(state.required?'':' (optional)');
+  zip.parentElement.firstChild.textContent=us?'ZIP code':'Postal code'+(zip.required?'':' (if applicable)');
+  state.maxLength=us?2:100;
+  zip.maxLength=us?10:24;
+  zip.inputMode=us?'numeric':'text';
+  if(us){
+   state.pattern='[A-Za-z]{2}';
+   zip.pattern='[0-9]{5}(-[0-9]{4})?';
+  }else{
+   state.removeAttribute('pattern');
+   zip.removeAttribute('pattern');
+  }
+ }
+ updateAddressFields();
  const summary=el('section');summary.className='quote-summary';summary.hidden=true;
  const status=form.querySelector('.quote-status'),submit=form.querySelector('button[type=submit]');
  let quote, estimateSelection, estimateTimer, estimateRequest;
@@ -48,13 +75,15 @@ async function checkoutPage() {
    quoteTimer=setTimeout(()=>form.requestSubmit(),resetRates?650:0);
   }
  }
- function formChanged(event){scheduleQuote(event.target.name!=='shipping_level')}
+ function formChanged(event){
+  if(event.target===country) updateAddressFields();
+  scheduleQuote(event.target.name!=='shipping_level')}
  form.addEventListener('input',formChanged);
  form.addEventListener('change',event=>{
   if(event.target.matches('select, input[type=checkbox]'))formChanged(event);
  });
  for(const button of form.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>{for(const input of choices.querySelectorAll('input'))input.checked=button.dataset.pick==='all'||input.value==='1';scheduleQuote(true)});
- const dollars=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(Number(value)/100);
+ const dollars=value=>new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',currencyDisplay:'code'}).format(Number(value)/100);
  function scheduleBookEstimate() {
   const selection = selectionKey();
   if (selection === estimateSelection) return;
@@ -125,7 +154,7 @@ async function checkoutPage() {
    }
    quote=result;summary.replaceChildren();el('h2','Your print quote',summary);el('p',result.printOption,summary);
    const list=el('ul',undefined,summary);for(const line of result.lines)el('li',`Volume ${line.volume}: ${line.copies} × ${dollars(line.unitCents)} = ${dollars(line.totalCents)}`,list);
-   const totals=el('dl',undefined,summary);totals.className='quote-totals';for(const [label,value] of [['Books',result.booksCents],['Delivery',result.shippingCents],['Estimated sales tax',result.taxCents],['Estimated total',result.totalCents]]){el('dt',label,totals);el('dd',dollars(value),totals)}
+   const totals=el('dl',undefined,summary);totals.className='quote-totals';for(const [label,value] of [['Books',result.booksCents],['Delivery',result.shippingCents],['Estimated tax',result.taxCents],['Estimated total',result.totalCents]]){el('dt',label,totals);el('dd',dollars(value),totals)}
    el('p',result.atCost ? 'This quote includes printing, delivery, and a payment processing allowance. Stripe confirms the final tax and total before you pay.' : 'Book prices include printing and preparation. Stripe confirms the final tax and total before you pay.',summary);
    const checkout=el('form',undefined,summary);checkout.method='POST';checkout.action=API+'/repositories/'+encodeURIComponent(id)+'/checkout';const input=el('input',undefined,checkout);input.type='hidden';input.name='quote_id';input.value=result.quoteId;
    if(view.sandbox===false) orderWarning(checkout);

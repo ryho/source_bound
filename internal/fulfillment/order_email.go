@@ -43,7 +43,11 @@ func (jobs *Service) orderMessage(order storepkg.StoredRecord) orderMessage {
 		msg.Summary = "Lulu has shipped your order."
 	} else {
 		msg.Subject = "Your Source Bound order is confirmed"
-		msg.Summary = fmt.Sprintf("Thank you for your order. We received your payment of $%d.%02d. Use your private order link to check printing and shipping updates.", order.Total/100, order.Total%100)
+		paid := order.LocalPayment()
+		if paid == "" {
+			paid = fmt.Sprintf("$%d.%02d", order.Total/100, order.Total%100)
+		}
+		msg.Summary = fmt.Sprintf("Thank you for your order. We received your payment of %s. Use your private order link to check printing and shipping updates.", paid)
 	}
 	return msg
 }

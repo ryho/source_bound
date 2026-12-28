@@ -199,6 +199,10 @@ message StripeEvent {
   }
   message ShippingCost { string shipping_rate = 1; }
   message Collected { Shipping shipping_details = 1; }
+  message Presentment {
+    string presentment_currency = 1;
+    int64 presentment_amount = 2;
+  }
   message Session {
     string id = 1;
     string client_reference_id = 2;
@@ -211,6 +215,7 @@ message StripeEvent {
     Collected collected_information = 9;
     Customer customer_details = 10;
     Totals total_details = 11;
+    Presentment presentment_details = 12;
   }
   message Data { Session object = 1; }
   string type = 1;

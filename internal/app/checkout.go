@@ -167,8 +167,10 @@ func (jobs *application) stripeWebhookHTTP(w http.ResponseWriter, r *http.Reques
 			address.Country, address.Postcode = shipping.Address.Country, shipping.Address.PostalCode
 		}
 		rate := session.GetShippingCost().GetShippingRate()
+		local := session.GetPresentmentDetails()
+		presentment := storepkg.Presentment{Currency: local.GetPresentmentCurrency(), Amount: local.GetPresentmentAmount()}
 		if err := jobs.fulfillment().RecordPaymentWithRate(r.Context(), session.ClientReferenceId, session.Id, session.AmountSubtotal,
-			details.AmountShipping, details.AmountTax, session.AmountTotal, address, rate); err != nil {
+			details.AmountShipping, details.AmountTax, session.AmountTotal, address, rate, presentment); err != nil {
 			writeJobError(w, err)
 			return
 		}

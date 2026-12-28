@@ -36,7 +36,8 @@ type OptionalTimestamp struct {
 // Each snapshot and order is an independently versioned aggregate. Payment and
 // fulfillment state share one order item, so their transitions are atomic.
 type StoredRecord struct {
-	CustomerEmail                                           string `json:"customer_email,omitempty"`
+	Presentment                                             Presentment `json:"presentment,omitzero"`
+	CustomerEmail                                           string      `json:"customer_email,omitempty"`
 	ConfirmationSentAt, ShippingSentAt, EmailClaimUntil     int64
 	FeaturedIDs                                             []string                `json:"featured_ids,omitempty"`
 	FeaturedItemCopy                                        map[string]FeaturedCopy `json:"featured_item_copy,omitempty"`
