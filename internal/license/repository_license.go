@@ -2,6 +2,7 @@ package license
 
 import (
 	"bytes"
+	_ "embed"
 	"path"
 	"regexp"
 	"sort"
@@ -37,12 +38,39 @@ type LicenseAssessment struct {
 	NoticesIncluded bool               `json:"notices_included,omitempty"`
 }
 
+const mitncID = "LicenseRef-MITNC-1.0"
+
+// Upstream reference: the-shop/mitnc, commit c60939f.
+//
+//go:embed MITNC-1.0.txt
+var mitncReference string
+
+var mitncCopyright = regexp.MustCompile(`(?m)^Copyright \(c\) [0-9]{4} [^\r\n]+$`)
+var mitncTerms = normalizeMITNC(mitncReference)
+
+func normalizeMITNC(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	// Allow a project's attribution in the reference notice's position.
+	if notice := mitncCopyright.FindStringIndex(text); notice != nil {
+		text = text[:notice[0]] + "Copyright (c)" + text[notice[1]:]
+	}
+	return strings.Join(strings.Fields(text), " ")
+}
+
+func scanLicense(data []byte) licensecheck.Coverage {
+	if bytes.Contains(data, []byte("MITNC-1.0")) && normalizeMITNC(string(data)) == mitncTerms {
+		return licensecheck.Coverage{Percent: 100, Match: []licensecheck.Match{{ID: mitncID, End: len(data)}}}
+	}
+	return licensecheck.Scan(data)
+}
+
 var supportedPrintLicenses = map[string]bool{
 	"AGPL-3.0":      true,
 	"AGPL-3.0-only": true,
 	"GPL-2.0":       true,
 	"GPL-3.0":       true,
 	"MIT":           true,
+	mitncID:         true,
 	"BSD-2-Clause":  true,
 	"BSD-3-Clause":  true,
 	"BSD-4-Clause":  true,
@@ -253,7 +281,7 @@ func AssessRepositoryLicense(archive, selected []sourcepkg.SourceFile) LicenseAs
 		match := licenseFileMatch{Path: file.Name}
 		if len(file.Data) <= 128<<10 {
 			var percent float64
-			coverage := licensecheck.Scan(file.Data)
+			coverage := scanLicense(file.Data)
 			id, exact, percent = detectLicense(file.Data, coverage)
 			match.Unmatched = UnmatchedLicenseText(file.Data, coverage)
 			match.Percent = &percent

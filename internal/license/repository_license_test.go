@@ -1,6 +1,7 @@
 package license_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -50,7 +51,11 @@ FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY
 DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
 AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`
-	for id, text := range map[string]string{"Unlicense": testutilpkg.TestUnlicense, "0BSD": zeroBSD} {
+	mitnc, err := os.ReadFile("MITNC-1.0.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, text := range map[string]string{"LicenseRef-MITNC-1.0": strings.Replace(string(mitnc), "2026 The Shop", "2025 Example Authors", 1), "Unlicense": testutilpkg.TestUnlicense, "0BSD": zeroBSD} {
 		t.Run(id, func(t *testing.T) {
 			root := sourcepkg.SourceFile{Name: "LICENSE", Data: []byte(text)}
 			files := []sourcepkg.SourceFile{root, {Name: "main.go", Data: []byte("package main\n")}}

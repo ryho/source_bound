@@ -49,7 +49,14 @@
         item.append(description);
       }
       item.append(details, links);
-      if (!more) showFrontCover(item, print.coverPreview, snapshotLink.href);
+      if (!more) {
+        showFrontCover(item, print.coverPreview, snapshotLink.href);
+        for (const bookLink of item.querySelectorAll('a')) {
+          bookLink.setAttribute('data-umami-event', 'Featured book click');
+          bookLink.setAttribute('data-umami-event-title', title);
+          bookLink.setAttribute('data-umami-event-snapshot', print.id);
+        }
+      }
       list.append(item);
     }
     status.textContent = '';
