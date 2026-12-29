@@ -23,7 +23,10 @@ def stack_resources(stack):
     info = cloudformation("describe-stacks", stack, "Stacks[0].{id:StackId,role:RoleARN}")
     if not info["id"].startswith(f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{stack}/"):
         sys.exit(f"Unexpected account or stack for {stack}")
-    if stack in STACKS.values() and info["role"]:
+    expected_role = f"arn:aws:iam::{ACCOUNT}:role/SourceBoundLiveCloudFormation"
+    if stack in STACKS.values() and info["role"] and not (
+        stack == STACKS["production"] and info["role"] == expected_role
+    ):
         sys.exit(f"{stack} already delegates to a service role. Review its permissions before granting change-set access.")
     rows = cloudformation("list-stack-resources", stack,
                           "StackResourceSummaries[?ResourceStatus!='DELETE_COMPLETE'].[LogicalResourceId,PhysicalResourceId]")

@@ -19,6 +19,7 @@ func (jobs *application) history(ctx context.Context, slug string) (*apiv1.Repos
 		return nil, err
 	}
 	data := &apiv1.RepositoryHistory{Repository: slug, RepositoryUrl: sourcepkg.RepositorySourceURL(slug), DefaultCoverColor: coverpkg.ProjectCoverColor(slug)}
+	var newest *snapshotpkg.Job
 	highlighted := false
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
@@ -26,6 +27,12 @@ func (jobs *application) history(ctx context.Context, slug string) (*apiv1.Repos
 			continue
 		}
 		job := snapshotpkg.JobFromRecord(r)
+		if newest == nil {
+			newest = &job
+		}
+		if data.RepositoryDescription == nil && r.RepositoryDescription != nil {
+			data.RepositoryDescription = r.RepositoryDescription
+		}
 		// Only include the ornament for the edition highlighted on the repository page.
 		var preview *apiv1.CoverPreview
 		if !highlighted && job.Status == "ready" && job.CanDistribute(jobs.enforceLicense) {
@@ -40,6 +47,10 @@ func (jobs *application) history(ctx context.Context, slug string) (*apiv1.Repos
 			LicenseLabel:          job.LicenseMessage(jobs.enforceLicense),
 			LicenseReviewRequired: r.Status == "ready" && !job.CanDistribute(jobs.enforceLicense),
 		})
+	}
+	if data.RepositoryDescription == nil && newest != nil {
+		description := jobs.snapshotDescription(ctx, *newest)
+		data.RepositoryDescription = &description
 	}
 	return data, nil
 }

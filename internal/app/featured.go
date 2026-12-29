@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf16"
 
 	apiv1 "sourcebound/api/v1"
@@ -25,6 +26,40 @@ const featuredAdminPath = "/admin/featured"
 const maxFeaturedPrints = 12
 
 var featuredTemplate = template.Must(template.New("featured").Parse(web.OrdersHTML + web.FeaturedHTML))
+
+type featuredCoverEntry struct {
+	id      string
+	version int64
+	preview *apiv1.CoverPreview
+}
+
+type featuredCoverCache struct {
+	mu      sync.Mutex
+	entries [maxFeaturedPrints]featuredCoverEntry
+	next    int
+}
+
+func (cache *featuredCoverCache) preview(record storepkg.StoredRecord) *apiv1.CoverPreview {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+
+	slot := cache.next
+	for i, entry := range cache.entries {
+		if entry.id == record.ID {
+			if entry.version == record.Version {
+				return entry.preview
+			}
+			slot = i
+			break
+		}
+	}
+	preview := snapshotpkg.JobFromRecord(record).FrontCover()
+	cache.entries[slot] = featuredCoverEntry{id: record.ID, version: record.Version, preview: preview}
+	if slot == cache.next {
+		cache.next = (cache.next + 1) % len(cache.entries)
+	}
+	return preview
+}
 
 type featuredPrint struct {
 	storepkg.FeaturedCopy
@@ -74,7 +109,7 @@ func (jobs *application) featuredPrints(ctx context.Context, selection storepkg.
 		print := featuredFromSnapshot(record)
 		print.FeaturedCopy = selection.FeaturedItemCopy[id]
 		if print.Available && includeCovers {
-			print.CoverPreview = snapshotpkg.JobFromRecord(record).FrontCover()
+			print.CoverPreview = jobs.featuredCovers.preview(record)
 		}
 		if print.Available || includeUnavailable {
 			result = append(result, print)

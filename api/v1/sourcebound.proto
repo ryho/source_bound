@@ -97,6 +97,8 @@ message SnapshotView {
   bool quote_shipping = 10;
   bool show_admin_link = 11;
   bool approval_email_available = 12;
+  bool featured = 13;
+  string repository_description = 14;
 }
 
 message RepositoryHistory {
@@ -104,6 +106,7 @@ message RepositoryHistory {
   string repository_url = 2;
   string default_cover_color = 3;
   repeated HistoryPrint prints = 4;
+  optional string repository_description = 5;
 }
 
 message HistoryPrint {

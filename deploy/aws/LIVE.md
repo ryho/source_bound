@@ -66,6 +66,13 @@ Keep credentials and private email addresses out of version control. Use a
 local uncommitted override for private recipients and remove it after deployment.
 Infrastructure changes may require additional permissions beyond routine deploys.
 
+For production, `deploy.sh` packages Lambda code with SAM and submits the
+packaged template inline through the AWS CLI. This path requires Python 3.11+
+for TOML parsing. The deploy user passes the `SourceBoundLiveCloudFormation`
+execution role to CloudFormation. Its permissions cover routine updates to
+existing production resources. Review the change set and role permissions
+when adding resources or changing their configuration.
+
 - For a domain change, set `PublicURL`, `CustomDomainName` and `CertificateArn` together.
 - For admin access, provision the encrypted bundle first, then set
   `LiveSecretsParameter=/sourcebound/live/credentials EnableAdmin=true`.

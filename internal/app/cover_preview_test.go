@@ -73,6 +73,9 @@ func TestSavedCoverPreviews(t *testing.T) {
 	if snapshot.GetJob().GetId() != "current" || snapshot.Repository != book.Repository {
 		t.Fatal("snapshot view is missing job or repository")
 	}
+	if !snapshot.Featured {
+		t.Fatal("selected snapshot missing featured status")
+	}
 	if len(history.Prints) != 3 || history.Prints[0].CoverPreview != nil || history.Prints[2].CoverPreview != nil {
 		t.Fatal("unexpected history previews")
 	}
@@ -99,6 +102,9 @@ func TestSavedCoverPreviews(t *testing.T) {
 	}
 	snapshot.CoverPreview = nil
 	get("/v1/snapshots/held/view", &snapshot)
+	if snapshot.Featured {
+		t.Fatal("held snapshot exposed featured status")
+	}
 	if snapshot.CoverPreview != nil {
 		t.Fatal("held snapshot exposed a preview")
 	}

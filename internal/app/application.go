@@ -11,6 +11,7 @@ import (
 )
 
 type application struct {
+	featuredCovers featuredCoverCache
 	store          *storepkg.DynamoStore
 	artifacts      storepkg.ArtifactStorage
 	github         *http.Client

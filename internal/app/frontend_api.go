@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,11 +22,20 @@ func (jobs *application) snapshotViewHTTP(w http.ResponseWriter, r *http.Request
 		return
 	}
 	data := &apiv1.SnapshotView{ShowAdminLink: jobs.showAdminLink(r), Job: jobs.distributionMessage(job), Repository: job.Repository}
+	data.RepositoryDescription = jobs.snapshotDescription(r.Context(), job)
 	canDistribute := job.CanDistribute(jobs.enforceLicense)
 	data.LicenseReviewRequired = job.Status == "ready" && !canDistribute
 	data.ApprovalEmailAvailable = data.LicenseReviewRequired && job.PrintFileCount > 0 && approvalSender() != ""
 
 	if canDistribute && job.Status == "ready" {
+		if job.PrintFileCount > 0 && job.CanDistribute(true) {
+			selection, err := jobs.featuredSettings(r.Context())
+			if err != nil {
+				writeJobError(w, err)
+				return
+			}
+			data.Featured = slices.Contains(selection.FeaturedIDs, job.Id)
+		}
 		data.CoverPreview = job.FrontCover()
 		data.PrintFileCount = int32(job.PrintFileCount)
 		data.PrintPageCounts = int32List(job.PrintPages)

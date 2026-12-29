@@ -22,6 +22,22 @@ resource() {
     --logical-resource-id "$1" --query StackResourceDetail.PhysicalResourceId
 }
 
+deploy_live() (
+  local stack=$1 release=$2 packaged overrides
+  packaged=$(mktemp)
+  trap 'rm -f "$packaged"' EXIT
+  sam package --template-file deploy/aws/serverless.yml --region "$region" \
+    --resolve-s3 --s3-prefix "$stack/$release" --output-template-file "$packaged"
+  # Submit the template inline. Lambda packages still use the release's S3 prefix.
+  overrides=$(python3 -c 'import tomllib; print(tomllib.load(open("deploy/aws/samconfig.toml","rb"))["production"]["deploy"]["parameters"]["parameter_overrides"])')
+  local -a parameters
+  read -r -a parameters <<< "$overrides"
+  aws cloudformation deploy --region "$region" --stack-name "$stack" \
+    --template-file "$packaged" --parameter-overrides "${parameters[@]}" \
+    --role-arn "arn:aws:iam::$account:role/SourceBoundLiveCloudFormation" \
+    --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset
+)
+
 deploy() {
   local stack mode stack_args target id actual_mode bucket distribution
   case "$1" in
@@ -47,10 +63,14 @@ deploy() {
     # Isolate each release so SAM cannot reuse a package pending expiration.
     local release
     release=$(python3 -c "import uuid; print(uuid.uuid4())")
-    sam deploy --template-file deploy/aws/serverless.yml --config-file samconfig.toml \
+    if [[ $1 == production ]]; then
+      deploy_live "$stack" "$release"
+    else
+      sam deploy --template-file deploy/aws/serverless.yml --config-file samconfig.toml \
       --config-env "$1" --region "$region" --stack-name "$stack" --s3-prefix "$stack/$release" \
       --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset \
       --no-disable-rollback --no-fail-on-empty-changeset
+    fi
   fi
 
   bucket=$(resource Website)

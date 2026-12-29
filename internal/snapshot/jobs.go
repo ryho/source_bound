@@ -21,6 +21,7 @@ import (
 )
 
 type Job struct {
+	RepositoryDescription                     *string
 	Id, Repository, Status, message           string
 	branch, CommitSHA, commitDate             string
 	createdAt                                 int64
@@ -50,11 +51,11 @@ const (
 )
 
 func JobFromRecord(r storepkg.StoredRecord) Job {
-	return Job{Id: r.ID, Repository: r.Repository, Status: r.Status, message: r.Message, branch: r.Branch, CommitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: storepkg.OptionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, VolumePages: r.PrintPages, PrintPages: r.PrintPages, PrintFileCount: len(r.PrintPages), ArtifactPrefix: r.Prefix, License: r.License, licenseReviewed: r.Reviewed, AtCost: r.AtCost, ReviewAtCostOnly: r.ReviewAtCostOnly, ReviewBasis: r.ReviewBasis}
+	return Job{RepositoryDescription: r.RepositoryDescription, Id: r.ID, Repository: r.Repository, Status: r.Status, message: r.Message, branch: r.Branch, CommitSHA: r.SHA, commitDate: r.CommitDate, createdAt: r.Created, finishedAt: storepkg.OptionalTimestamp{Int64: r.Finished, Valid: r.Finished > 0}, sourceFiles: r.SourceFiles, skippedFiles: r.SkippedFiles, options: r.Options, omitted: r.Omitted, VolumePages: r.PrintPages, PrintPages: r.PrintPages, PrintFileCount: len(r.PrintPages), ArtifactPrefix: r.Prefix, License: r.License, licenseReviewed: r.Reviewed, AtCost: r.AtCost, ReviewAtCostOnly: r.ReviewAtCostOnly, ReviewBasis: r.ReviewBasis}
 }
 
 func (jobs *Service) Create(ctx context.Context, e sourcepkg.RepositoryEdition, o editionpkg.EditionOptions) (Job, error) {
-	r := storepkg.StoredRecord{ID: rand.Text(), Kind: "snapshot", Repository: e.Repository, Status: "queued", Branch: e.Branch, SHA: e.Sha, Created: time.Now().Unix(), Options: o}
+	r := storepkg.StoredRecord{ID: rand.Text(), Kind: "snapshot", RepositoryDescription: e.Description, Repository: e.Repository, Status: "queued", Branch: e.Branch, SHA: e.Sha, Created: time.Now().Unix(), Options: o}
 	if !e.Committed.IsZero() {
 		r.CommitDate = e.Committed.Format(time.RFC3339)
 	}
@@ -243,6 +244,9 @@ func FinishRepositoryRender(r *storepkg.StoredRecord, c Claim, volumes []bookpkg
 	r.Message = message
 	r.SourceFiles = count
 	r.SkippedFiles = skipped
+	if r.RepositoryDescription == nil {
+		r.RepositoryDescription = e.Description
+	}
 	r.Branch = e.Branch
 	r.SHA = e.Sha
 	r.CommitDate = date

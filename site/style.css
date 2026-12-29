@@ -21,13 +21,18 @@ form label select{display:block;width:100%;margin-top:.35rem}
 .other-print-runs{margin:1rem 0}
 .other-print-runs>summary{cursor:pointer;color:#285442;font-weight:650}
 .ready-status{padding:.75rem 1rem;background:#e5e9df;border-left:4px solid #285442;border-radius:.25rem;font-weight:700}
-.book-summary{font-weight:700;color:#285442}
+.book-summary{font-weight:700}
 .order-callout{margin:1.25rem 0;padding:1rem 1.25rem;background:#f3f1e9;border:1px solid #d6d7c9;border-radius:.4rem}
 .order-callout h2{margin-top:0}
 .pdf-downloads{grid-column:1/-1;border-top:1px solid #d6d7c9}
 .edition-info{margin:1rem 0;padding:.75rem 1rem;background:#f3f1e9;border:1px solid #d6d7c9;border-radius:.4rem}
-.edition-info h2{margin-top:.25rem}
+.edition-heading{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;margin:.25rem 0 1.25rem}
+.edition-heading h2{margin:0}
 .edition-info p{margin:.5rem 0}
+.edition-details{display:grid;justify-items:start;gap:.5rem;line-height:1.6}
+.edition-details > p{margin:0}
+.featured-badge{flex:none;white-space:nowrap;padding:.2rem .55rem;border-radius:1rem;font:650 .85rem system-ui,sans-serif;color:#654707;background:#f8e8b9;text-decoration:none}
+.featured-badge:hover{text-decoration:underline}
 .edition-version{overflow-wrap:anywhere}
 
 .cover-picker { min-width:0; padding:1rem; }

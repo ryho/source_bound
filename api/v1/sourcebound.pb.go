@@ -900,6 +900,8 @@ type SnapshotView struct {
 	QuoteShipping          bool                   `protobuf:"varint,10,opt,name=quote_shipping,json=quoteShipping,proto3" json:"quote_shipping,omitempty"`
 	ShowAdminLink          bool                   `protobuf:"varint,11,opt,name=show_admin_link,json=showAdminLink,proto3" json:"show_admin_link,omitempty"`
 	ApprovalEmailAvailable bool                   `protobuf:"varint,12,opt,name=approval_email_available,json=approvalEmailAvailable,proto3" json:"approval_email_available,omitempty"`
+	Featured               bool                   `protobuf:"varint,13,opt,name=featured,proto3" json:"featured,omitempty"`
+	RepositoryDescription  string                 `protobuf:"bytes,14,opt,name=repository_description,json=repositoryDescription,proto3" json:"repository_description,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -1018,14 +1020,29 @@ func (x *SnapshotView) GetApprovalEmailAvailable() bool {
 	return false
 }
 
+func (x *SnapshotView) GetFeatured() bool {
+	if x != nil {
+		return x.Featured
+	}
+	return false
+}
+
+func (x *SnapshotView) GetRepositoryDescription() string {
+	if x != nil {
+		return x.RepositoryDescription
+	}
+	return ""
+}
+
 type RepositoryHistory struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Repository        string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
-	RepositoryUrl     string                 `protobuf:"bytes,2,opt,name=repository_url,json=repositoryUrl,proto3" json:"repository_url,omitempty"`
-	DefaultCoverColor string                 `protobuf:"bytes,3,opt,name=default_cover_color,json=defaultCoverColor,proto3" json:"default_cover_color,omitempty"`
-	Prints            []*HistoryPrint        `protobuf:"bytes,4,rep,name=prints,proto3" json:"prints,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Repository            string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	RepositoryUrl         string                 `protobuf:"bytes,2,opt,name=repository_url,json=repositoryUrl,proto3" json:"repository_url,omitempty"`
+	DefaultCoverColor     string                 `protobuf:"bytes,3,opt,name=default_cover_color,json=defaultCoverColor,proto3" json:"default_cover_color,omitempty"`
+	Prints                []*HistoryPrint        `protobuf:"bytes,4,rep,name=prints,proto3" json:"prints,omitempty"`
+	RepositoryDescription *string                `protobuf:"bytes,5,opt,name=repository_description,json=repositoryDescription,proto3,oneof" json:"repository_description,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *RepositoryHistory) Reset() {
@@ -1084,6 +1101,13 @@ func (x *RepositoryHistory) GetPrints() []*HistoryPrint {
 		return x.Prints
 	}
 	return nil
+}
+
+func (x *RepositoryHistory) GetRepositoryDescription() string {
+	if x != nil && x.RepositoryDescription != nil {
+		return *x.RepositoryDescription
+	}
+	return ""
 }
 
 type HistoryPrint struct {
@@ -2368,7 +2392,7 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\x05color\x18\x03 \x01(\tR\x05color\x12#\n" +
 	"\rornament_path\x18\x04 \x01(\tR\fornamentPath\x12\x12\n" +
 	"\x04date\x18\x05 \x01(\tR\x04date\x12\x18\n" +
-	"\avolumes\x18\x06 \x01(\x05R\avolumes\"\xa5\x04\n" +
+	"\avolumes\x18\x06 \x01(\x05R\avolumes\"\xf8\x04\n" +
 	"\fSnapshotView\x12/\n" +
 	"\x03job\x18\x01 \x01(\v2\x1d.sourcebound.v1.RepositoryJobR\x03job\x12\x1e\n" +
 	"\n" +
@@ -2384,14 +2408,18 @@ const file_api_v1_sourcebound_proto_rawDesc = "" +
 	"\x0equote_shipping\x18\n" +
 	" \x01(\bR\rquoteShipping\x12&\n" +
 	"\x0fshow_admin_link\x18\v \x01(\bR\rshowAdminLink\x128\n" +
-	"\x18approval_email_available\x18\f \x01(\bR\x16approvalEmailAvailable\"\xc0\x01\n" +
+	"\x18approval_email_available\x18\f \x01(\bR\x16approvalEmailAvailable\x12\x1a\n" +
+	"\bfeatured\x18\r \x01(\bR\bfeatured\x125\n" +
+	"\x16repository_description\x18\x0e \x01(\tR\x15repositoryDescription\"\x97\x02\n" +
 	"\x11RepositoryHistory\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
 	"repository\x12%\n" +
 	"\x0erepository_url\x18\x02 \x01(\tR\rrepositoryUrl\x12.\n" +
 	"\x13default_cover_color\x18\x03 \x01(\tR\x11defaultCoverColor\x124\n" +
-	"\x06prints\x18\x04 \x03(\v2\x1c.sourcebound.v1.HistoryPrintR\x06prints\"\x89\x03\n" +
+	"\x06prints\x18\x04 \x03(\v2\x1c.sourcebound.v1.HistoryPrintR\x06prints\x12:\n" +
+	"\x16repository_description\x18\x05 \x01(\tH\x00R\x15repositoryDescription\x88\x01\x01B\x19\n" +
+	"\x17_repository_description\"\x89\x03\n" +
 	"\fHistoryPrint\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x12\n" +
@@ -2584,6 +2612,7 @@ func file_api_v1_sourcebound_proto_init() {
 	if File_api_v1_sourcebound_proto != nil {
 		return
 	}
+	file_api_v1_sourcebound_proto_msgTypes[13].OneofWrappers = []any{}
 	file_api_v1_sourcebound_proto_msgTypes[23].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

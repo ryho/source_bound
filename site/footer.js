@@ -1,4 +1,39 @@
 (() => {
+  const navigation = document.querySelector('.masthead nav');
+  if (navigation) {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'menu-toggle';
+    toggle.textContent = 'Menu';
+    navigation.id = 'main-navigation';
+    toggle.setAttribute('aria-controls', navigation.id);
+    navigation.before(toggle);
+
+    function setExpanded(expanded) {
+      toggle.setAttribute('aria-expanded', String(expanded));
+    }
+
+    setExpanded(false);
+    toggle.addEventListener('click', () => {
+      setExpanded(toggle.getAttribute('aria-expanded') !== 'true');
+    });
+    document.addEventListener('click', event => {
+      if (!toggle.contains(event.target)) setExpanded(false);
+    });
+    document.addEventListener('focusin', event => {
+      if (!toggle.contains(event.target) && !navigation.contains(event.target)) {
+        setExpanded(false);
+      }
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+        setExpanded(false);
+        toggle.focus();
+      }
+    });
+    matchMedia('(max-width: 48rem)').addEventListener('change', () => setExpanded(false));
+  }
+
   const footer = document.createElement('footer');
   footer.className = 'site-footer';
 

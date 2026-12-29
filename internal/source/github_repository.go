@@ -35,6 +35,7 @@ var (
 )
 
 type RepositoryEdition struct {
+	Description  *string
 	BookTitle    string
 	CoverColor   string
 	Repository   string
@@ -113,6 +114,7 @@ func ReadGitHubJSON(ctx context.Context, client *http.Client, endpoint string, r
 
 func ResolveRepositoryEdition(ctx context.Context, client *http.Client, slug string) (RepositoryEdition, error) {
 	var repo struct {
+		Description   string
 		DefaultBranch string `json:"default_branch"`
 	}
 	if err := ReadGitHubJSON(ctx, client, slug, &repo); err != nil {
@@ -135,7 +137,7 @@ func ResolveRepositoryEdition(ctx context.Context, client *http.Client, slug str
 		return RepositoryEdition{}, errors.New("GitHub did not report a commit and commit date for the default branch")
 	}
 	return RepositoryEdition{
-		Repository: slug, Branch: repo.DefaultBranch, Sha: commits[0].SHA, Committed: commits[0].Commit.Committer.Date.UTC(),
+		Repository: slug, Description: &repo.Description, Branch: repo.DefaultBranch, Sha: commits[0].SHA, Committed: commits[0].Commit.Committer.Date.UTC(),
 	}, nil
 }
 

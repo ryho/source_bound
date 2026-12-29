@@ -1,6 +1,29 @@
 const API = (window.SOURCEBOUND_API || (location.protocol === 'file:' ? 'http://127.0.0.1:8098' : location.origin)).replace(/\/$/, '');
 const app = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
+let analyticsQuery;
+function trackPageview(title, query) {
+ if (analyticsQuery) return;
+ analyticsQuery = query;
+ const send = () => window.umami?.track(payload => ({...payload, title: title || document.title}));
+ if (window.umami) send();
+ else document.addEventListener('DOMContentLoaded', send, {once:true});
+}
+function trackSnapshotPageview(title) {
+ const query = new URLSearchParams();
+ const id = params.get('id');
+ if (id) {
+  query.set('id', id);
+  if (title) query.set('bookTitle', title);
+ }
+ trackPageview(title, query);
+}
+function trackPageUrl(type, payload) {
+ if (type !== 'event' || !payload.url) return payload;
+ const url = new URL(payload.url, location.href);
+ url.search = analyticsQuery?.toString() || '';
+ return {...payload, url: url.pathname + url.search};
+}
 function el(tag,text,parent=app){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;parent.append(node);return node}
 function link(text,href,parent=app){const node=el('a',text,parent);node.href=href;return node}
 function shortSHA(sha){return sha.toLowerCase().slice(0,12)}
@@ -93,8 +116,12 @@ async function repository(){
  const history=await json('/v1/prints?'+new URLSearchParams({repository:url}));
  const heading=el("h1",history.repository);
  document.title=history.repository+' · Source Bound';
- showRepositoryDescription(history.repositoryUrl);
- const archive = new URL(history.repositoryUrl).pathname.toLowerCase().endsWith('.zip');
+ if(history.repositoryDescription == null) showRepositoryDescription(history.repositoryUrl);
+ else if(history.repositoryDescription) el('p',history.repositoryDescription);
+ const sourceUrl = new URL(history.repositoryUrl);
+ const archive = history.repository.startsWith('https://');
+ const repo = archive ? sourceUrl.host + sourceUrl.pathname : history.repository.toLowerCase();
+ trackPageview(repo, new URLSearchParams({repo}));
  link(archive ? 'Download source ZIP' : 'View on GitHub',history.repositoryUrl);
  el('h2','Print an existing book from this repository');
  const approved=history.prints?.filter(run=>run.status==='ready'&&!run.licenseReviewRequired)||[];
@@ -222,7 +249,8 @@ function approvalEmailForm(id,before) {
 async function snapshot(){
  const id=params.get('id');if(!id)throw new Error('Snapshot ID is missing.');
  const view=await json('/v1/snapshots/'+encodeURIComponent(id)+'/view');
- const {job}=view;app.replaceChildren();document.title=(job.bookTitle||view.repository)+' · Source Bound';
+ const {job}=view;app.replaceChildren();const title=job.bookTitle||view.repository;document.title=title+' · Source Bound';
+ trackSnapshotPageview(title);
  const heading=el('h1',editionTitle(job));
  heading.className='snapshot-heading';
  const archive=new URL(job.repositoryUrl).pathname.toLowerCase().endsWith('.zip');
@@ -241,32 +269,46 @@ async function snapshot(){
  }
  const repositoryLink=link(job.bookTitle||view.repository,'repository.html?'+new URLSearchParams({url:job.repositoryUrl}));
  repositoryLink.className='snapshot-repository';
- showRepositoryDescription(job.repositoryUrl);
+ if(view.repositoryDescription)el('p',view.repositoryDescription);
  const hasDownloads = view.printFileCount > 0;
  const status = {ready:'PDFs ready', failed:'Could not generate PDFs', running:'Generating PDFs…', queued:'Queued'};
  if(view.licenseReviewRequired)el('h2','License review needed before downloads');
  else if(job.status !== 'ready' || !hasDownloads)el('h2',status[job.status] || 'Queued');
  if(job.status==='queued'||job.status==='running')el('p',job.status==='queued'?'Your snapshot is in the queue. This page will update automatically when PDF generation starts.':'We’re formatting the selected files into print-ready volumes. This page will update automatically when they’re ready.');
- if(job.status==='ready'&&hasDownloads&&!view.licenseReviewRequired){const ready=el('p',view.checkoutAvailable?'Ready to print. This edition is available to download and order.':'This edition is available to download.');ready.className='ready-status';}
+ if(job.status==='ready'&&hasDownloads&&!view.licenseReviewRequired){const ready=el('p',view.checkoutAvailable?'Ready to print. This edition is available to download or purchase.':'This edition is available to download.');ready.className='ready-status';}
  if(job.error)el('p',job.error);
  if(view.licenseReviewRequired){
   showLicenseReview(view);
  } else {
-  const editionInfo=el('section');editionInfo.className='edition-info';el('h2','About this edition',editionInfo);
+  const editionInfo=el('section');editionInfo.className='edition-info';
+  const headingRow=el('div',undefined,editionInfo);headingRow.className='edition-heading';
+  el('h2','About this edition',headingRow);
+  const details=el('div',undefined,editionInfo);details.className='edition-details';
+  details.append(repositoryLink);
+  if(view.featured){
+   const badge=link('Featured','featured.html',headingRow);
+   badge.className='featured-badge';
+   const star=document.createElement('span');
+   star.textContent='★ ';
+   star.setAttribute('aria-hidden','true');
+   badge.prepend(star);
+  }
   if(job.commitSha && !archive){
    const match=job.repositoryUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/i);
    if(match){
-    const commitLink=link('View commit on GitHub',`https://github.com/${match[1]}/commit/${job.commitSha}`,editionInfo);
+    const commitLink=link('View commit on GitHub',`https://github.com/${match[1]}/commit/${job.commitSha}`,details);
     commitLink.target='_blank';
     commitLink.rel='noopener noreferrer';
    }
   }
-  if(job.licenseId)el('p','License: '+job.licenseId,editionInfo);
-  if(hasDownloads){const totalPages=(view.printPageCounts||[]).reduce((sum,pages)=>sum+(Number(pages)||0),0);el('p',`${view.printFileCount} ${view.printFileCount===1?'volume':'volumes'} · ${totalPages} pages`,editionInfo).className='book-summary';}
-  if(coverPalette[job.coverColor])el('p',coverPalette[job.coverColor][0]+' Library cover',editionInfo);
+  if(job.licenseId)el('p','License: '+job.licenseId,details);
+  if(hasDownloads){const totalPages=(view.printPageCounts||[]).reduce((sum,pages)=>sum+(Number(pages)||0),0);el('p',`${view.printFileCount} ${view.printFileCount===1?'volume':'volumes'} · ${totalPages} pages`,details).className='book-summary';}
+  if(coverPalette[job.coverColor])el('p',coverPalette[job.coverColor][0]+' Library cover',details);
   if (hasDownloads) showFrontCover(editionInfo, view.coverPreview, `${API}/repositories/${encodeURIComponent(id)}/print-files/1/cover.pdf`, true);
   if(hasDownloads){
-   const downloads=el('div',undefined,editionInfo);downloads.className='pdf-downloads';el('h3','Review the PDFs',downloads);el('p','The interior contains the source listings, contents, and recovery instructions. Each PDF opens in a new tab.',downloads);
+   const downloads=el('div',undefined,editionInfo);downloads.className='pdf-downloads';el('h3','Review the PDFs',downloads);
+   if(!view.featured)el('p','Please review the PDFs before ordering. This book was generated automatically, and it has not been manually reviewed. No refunds are available for delivered printed copies.',downloads);
+   if(view.featured)el('p','The interior contains the source code and recovery instructions. Each PDF opens in a new tab.',downloads);
    const list=el('ul',undefined,downloads);
    list.className='volume-downloads';
    for(let number=1;number<=view.printFileCount;number++){
@@ -279,7 +321,7 @@ async function snapshot(){
    }
   }
  }
- if(view.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','Choose your volumes and print options, then review your price. Enter your address to see available delivery options in USD.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}
+ if(view.checkoutAvailable){const orderSection=el('section');orderSection.className='order-callout';el('h2','Order a printed copy',orderSection);el('p','Choose your volumes and print options. Quotes in USD, but payment available in 135+ currencies. Ships worldwide, with local printing in Australia, Canada, France, India, UK, and US.',orderSection);link('Choose print options','checkout.html?id='+encodeURIComponent(id),orderSection).className='button-link'}
  if(job.omittedFiles?.length){const details=el('details');el('summary',`${job.omittedFiles.length} omitted files`,details);for(const file of job.omittedFiles)el('p',file,details)}
  if(view.showAdminLink)link('Manage this snapshot','/admin/licenses/'+encodeURIComponent(job.id),el('p'));
  if(job.status==='queued'||job.status==='running')setTimeout(()=>snapshot().catch(error=>el('p',error.message)),3000);
@@ -296,11 +338,11 @@ async function order() {
   'Waiting for payment': 'We’re waiting for payment confirmation. Reload this page to check for updates.',
   'Payment received': 'We’ve received your payment.',
   'Queued for fulfillment': 'We’ve received your payment and are preparing your order for printing.',
-  'Submitting to Lulu': 'We’re sending your order to Lulu, our printing partner.',
-  'Submitted to Lulu': 'We’ve received your payment and sent your order to Lulu for printing.',
+  'Submitting to Lulu': 'We’re sending your order to Lulu Press, our printing partner.',
+  'Submitted to Lulu': 'We’ve received your payment and sent your order to Lulu Pressfor printing.',
   'In production': 'Lulu is printing your order.',
-  'Production delayed': 'Lulu has reported a delay in production.',
-  'Shipped': 'Lulu has shipped your order.',
+  'Production delayed': 'Lulu Press has reported a delay in production.',
+  'Shipped': 'Lulu Press has shipped your order.',
   'Payment received · fulfillment needs review': 'We’ve received your payment. Your order needs review before it can proceed.'
  };
  const header = el('header');
@@ -386,4 +428,6 @@ async function order() {
   if (volumes.includes(1)) showFrontCover(book,view.coverPreview,snapshotURL);
  }).catch(()=>{});
 }
-const page=document.body.dataset.page;(page==='checkout'?checkoutPage:({repository,snapshot,order}[page]||(()=>Promise.reject(new Error('Unknown page')))))().catch(error=>el('p',error.message));
+const page=document.body.dataset.page;(page==='checkout'?checkoutPage:({repository,snapshot,order}[page]||(()=>Promise.reject(new Error('Unknown page')))))().catch(error=>{if(page==='snapshot')trackSnapshotPageview('');
+ if(page==='repository')trackPageview('',new URLSearchParams());
+ el('p',error.message)});
